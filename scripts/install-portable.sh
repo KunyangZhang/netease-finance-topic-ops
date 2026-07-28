@@ -7,7 +7,7 @@ SKILLS_DIR="${CODEX_ROOT}/skills"
 FORCE=${FORCE:-0}
 SKIP_DEPENDENCIES=${SKIP_DEPENDENCIES:-0}
 PARENT="netease-finance-topic-ops"
-CHILDREN="mx-finance-search tencent-news wechat-article-search news-aggregator-skill toutiao-news-trends a-stock-analysis"
+CHILDREN="tencent-news wechat-article-search news-aggregator-skill toutiao-news-trends a-stock-analysis"
 
 copy_skill() {
   source_path=$1
@@ -45,5 +45,5 @@ if [ "${SKIP_DEPENDENCIES}" != "1" ]; then
   (cd "${SKILLS_DIR}/wechat-article-search" && "${NPM_EXECUTABLE:-npm}" ci --omit=dev)
 fi
 
-echo "Installed parent skill and 6 child skills to ${SKILLS_DIR}"
+echo "Installed parent skill and 5 child skills to ${SKILLS_DIR}"
 echo "Configure credentials, restart Codex, load workspace dependencies, then run scripts/ensure_ready.py with the loaded runtime paths."

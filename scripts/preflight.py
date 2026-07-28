@@ -16,7 +16,6 @@ from pathlib import Path
 MIN_PYTHON = (3, 10)
 MIN_NODE = (20, 18, 1)
 CHILD_SKILLS = [
-    "mx-finance-search",
     "tencent-news",
     "wechat-article-search",
     "news-aggregator-skill",
@@ -139,7 +138,6 @@ def main() -> None:
         ]
     children = {name: not missing for name, missing in child_missing_files.items()}
     wechat_dep = (skills_dir / "wechat-article-search" / "node_modules" / "cheerio").exists()
-    em_present = bool(os.environ.get("EM_API_KEY", "").strip())
     tencent = check_tencent_cli()
 
     artifact_status = "unchecked"
@@ -164,7 +162,6 @@ def main() -> None:
         "child_missing_files": child_missing_files,
         "wechat_cheerio_installed": wechat_dep,
         "credentials": {
-            "EM_API_KEY": "configured" if em_present else "missing",
             "tencent_news": tencent,
         },
         "artifact_tool": {"status": artifact_status, "ok": artifact_ok},
@@ -183,8 +180,6 @@ def main() -> None:
     failures.extend(f"child skill {name}" for name, ok in children.items() if not ok)
     if not wechat_dep:
         failures.append("wechat cheerio dependency")
-    if not em_present:
-        failures.append("EM_API_KEY")
     if not tencent["installed"]:
         failures.append("tencent-news-cli")
     elif not tencent["api_key_configured"]:

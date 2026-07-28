@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 
 CHILD_SKILLS = [
-    "mx-finance-search",
     "tencent-news",
     "wechat-article-search",
     "news-aggregator-skill",

@@ -11,7 +11,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 1. 读取 `references/editorial-rules.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。
 2. 涉及字段、状态或查重时，再读取 `references/ledger-schema.md`。
-3. 先确认 Web Search 可用，并把它作为发现线索和定位 S 级原文的主路径。内嵌资讯子 Skill 是补充渠道，不得作为开始搜索的前置条件，也不得替代 Web Search 和官方原文核验。
+3. 先确认 Web Search 可用，并用它检索 `references/channel-priority.md` 中的指定站点，优先覆盖界面、澎湃新闻、金错刀、虎嗅、36氪、巨潮资讯网、同花顺、天眼查、裁判文书网、黑猫投诉、小红书和微博。Web Search 是检索手段，不等于信源等级；等级按实际落地页判定。内嵌资讯子 Skill 是补充渠道，不得作为开始搜索的前置条件，也不得替代指定主渠道和官方原文核验。
 4. 需要调用内嵌子 Skill 时，再使用工作区依赖加载器取得 Python、Node.js 和 `@oai/artifact-tool` 路径，并用加载器返回的 Python 执行 `scripts/ensure_ready.py --artifact-node-modules <node_modules路径> --node-executable <node路径>`。某个子 Skill 不可用时记录 `unavailable`，继续使用 Web Search、官方网站和其他可用渠道；不得把未执行的渠道写成已完成。
 5. 首次部署、更换电脑或保障失败时，读取 `references/deployment.md` 和 `references/api-keys.md`。
 6. 将当天工作目录设为用户指定目录；未指定时使用当前目录下 `outputs/YYYY-MM-DD/`。
@@ -28,18 +28,18 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 ### 2. 搜索并累计至少100条资料
 
-严格按 `references/channel-priority.md` 执行。先用 Web Search 按公司、行业、事件词和站点限定搜索，优先定位 S 级官方、法定及直接责任主体原文；再用权威媒体和内嵌子 Skill 扩充线索。不得把内嵌 Skill 的结果当作唯一候选池。
+严格按 `references/channel-priority.md` 执行。先用 Web Search 按公司、行业、事件词和站点限定搜索指定主渠道，再回溯 S 级官方、法定及直接责任主体原文。权威媒体负责热点跟进和交叉核验，商业科技媒体负责选题发现，数据公告平台负责事实与数据核验，投诉和社交平台只提供线索与流量信号。不得把内嵌 Skill 的结果当作唯一候选池。
 
-这6个子 Skill 的可迁移源码位于 `assets/bundled-skills/`。正常运行时调用安装到 Codex skills 目录中的同名 Skill；缺失时可按部署说明补齐，但不得因此停止 Web Search 和官方源搜索。
+这5个子 Skill 的可迁移源码位于 `assets/bundled-skills/`。正常运行时调用安装到 Codex skills 目录中的同名 Skill；缺失时可按部署说明补齐，但不得因此停止 Web Search 和官方源搜索。
 
-每次查询必须记录：查询词、渠道、执行时间、时间窗、返回条数和错误；每条资料必须记录唯一结果ID、标题、URL、渠道、信源等级、发布时间、抓取时间和支持的线索。只统计发布时间位于四天窗口内的资料，按规范化URL去重后至少达到100条，且必须包含 Web Search 结果，才能开始拆解、评分和选题。搜索日志中的汇总数字不能代替逐条资料记录。少于100条时继续搜索，不得提前进入选题。
+每次查询必须记录：查询词、渠道、执行时间、时间窗、返回条数和错误；每条资料必须记录唯一结果ID、标题、URL、检索方式、实际来源渠道、信源等级、发布时间、抓取时间和支持的线索。只统计发布时间位于四天窗口内的资料，按规范化URL去重后至少达到100条，且必须包含 Web Search 结果，才能开始拆解、评分和选题。除非渠道不可用并已记录错误，100条资料池必须覆盖权威媒体、商业科技媒体、数据公告平台和社交投诉线索四类渠道；不得由单一聚合平台或单一媒体贡献过半资料。搜索日志中的汇总数字不能代替逐条资料记录。少于100条时继续搜索，不得提前进入选题。
 
 ### 3. 回溯原始证据
 
 - 每个最终候选必须绑定至少1个四天窗口内的S级来源；S级来源负责支撑事件成立、关键数字和核心结论。A级和B级来源只用于交叉验证、背景和补充，不得替代S级门槛。
 - 对数字、日期、公司表述和监管结论逐项核验。
 - 保存原文标题、URL、发布时间、抓取时间、关键句及其支持的事实。
-- 社交平台、热榜和聚合摘要不得作为唯一可引用证据。
+- 黑猫投诉、小红书、微博、热榜和聚合摘要不得作为事实证据，只能形成线索或流量信号；采用其线索时，必须由四天内的 S 级原文或界面、澎湃新闻等权威媒体独立跟进确认。
 
 ### 4. 拆解选题
 
@@ -105,7 +105,7 @@ python scripts/validate_outputs.py --db topic-ledger.sqlite --xlsx 每日选题�
 
 ## 跨电脑部署
 
-便携包包含父 Skill、6个资讯子 Skill、依赖锁定文件、安装脚本和预检脚本。部署步骤与支持边界见 `references/deployment.md`；全部密钥名称、获取地址和配置方式见 `references/api-keys.md`。
+便携包包含父 Skill、5个资讯子 Skill、依赖锁定文件、安装脚本和预检脚本。部署步骤与支持边界见 `references/deployment.md`；全部密钥名称、获取地址和配置方式见 `references/api-keys.md`。
 
 - Windows：运行 `powershell -ExecutionPolicy Bypass -File scripts/install-portable.ps1`；在 Codex 中优先用 `-PythonExecutable` 指向工作区依赖加载器返回的 Python。
 - macOS/Linux：运行 `sh scripts/install-portable.sh`。

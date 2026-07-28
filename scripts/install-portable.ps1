@@ -14,7 +14,7 @@ $SkillRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $CodexHome) { $CodexHome = Join-Path $env:USERPROFILE ".codex" }
 $SkillsDir = Join-Path $CodexHome "skills"
 $ParentName = "netease-finance-topic-ops"
-$ChildNames = @("mx-finance-search", "tencent-news", "wechat-article-search", "news-aggregator-skill", "toutiao-news-trends", "a-stock-analysis")
+$ChildNames = @("tencent-news", "wechat-article-search", "news-aggregator-skill", "toutiao-news-trends", "a-stock-analysis")
 
 function Copy-SkillSafe([string]$Source, [string]$Destination) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source "SKILL.md"))) { throw "Invalid skill source: $Source" }

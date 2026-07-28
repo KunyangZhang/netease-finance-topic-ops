@@ -2,11 +2,10 @@
 
 ## 完整部署所需API Key
 
-实际需要配置的外部API Key只有两项：`EM_API_KEY` 和腾讯新闻API Key。两项均配置后，才能保持父 Skill 设定的完整优先级搜索覆盖；缺少其中一项时只能按规则降级到其他渠道。
+实际需要配置的外部凭证只有腾讯新闻API Key。其余指定主渠道使用 Web Search、公开网页或官方原文，不配置其他财经搜索 API。
 
 | 能力 | 配置名称 | 是否为环境变量 | 获取地址 | 配置方式 | 缺失影响 |
 |---|---|---:|---|---|---|
-| 东方财富妙想财经搜索 | `EM_API_KEY` | 是 | https://ai.eastmoney.com/mxClaw | Windows持久配置：`[Environment]::SetEnvironmentVariable("EM_API_KEY", "YOUR_KEY", "User")`；macOS/Linux写入个人shell配置：`export EM_API_KEY="YOUR_KEY"` | `mx-finance-search`不可用；仍可降级到其他渠道，但覆盖不完整 |
 | 腾讯新闻 | Tencent News API Key | 否，由CLI安全存储 | https://news.qq.com/exchange?scene=appkey | `tencent-news-cli apikey-set YOUR_KEY`，再以 `tencent-news-cli apikey-get` 验证 | `tencent-news`不可用；其余渠道可继续 |
 
 ## 账号授权，不是API Key
@@ -36,6 +35,5 @@
 
 - 便携包和Git中只保留变量名与占位符，不放真实值。
 - 不在命令输出、日志、JSON、Excel、Word或截图中打印密钥。
-- `EM_API_KEY`只从目标电脑环境变量读取。
 - 腾讯新闻Key只通过官方CLI的 `apikey-set` 写入；不要把它转存到 `.env`。
 - 密钥泄露时立即到签发方撤销并重建。

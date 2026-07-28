@@ -17,9 +17,7 @@ SECRET_PATTERNS = [
     re.compile(rb"sk-[A-Za-z0-9_-]{20,}"),
     re.compile(rb"em_[A-Za-z0-9]{20,}"),
 ]
-PLACEHOLDERS = (b"your_", b"replace_", b"example", b"YOUR_", b"REPLACE_")
 CHILD_SKILLS = [
-    "mx-finance-search",
     "tencent-news",
     "wechat-article-search",
     "news-aggregator-skill",
@@ -90,13 +88,6 @@ def main() -> None:
         for pattern in SECRET_PATTERNS:
             if pattern.search(data):
                 raise ValueError(f"possible secret in {file.relative_to(root)}")
-        for line in data.splitlines():
-            match = re.search(rb"(?:^|[;$]\s*)EM_API_KEY\s*=\s*[\"']([^\"']+)[\"']", line)
-            if not match:
-                continue
-            value = match.group(1).strip()
-            if len(value) >= 12 and not value.startswith(PLACEHOLDERS):
-                raise ValueError(f"possible EM_API_KEY value in {file.relative_to(root)}")
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for file in files:
             arcname = Path(root.name) / file.relative_to(root)

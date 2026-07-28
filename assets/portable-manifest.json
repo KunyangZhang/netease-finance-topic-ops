@@ -2,7 +2,6 @@
   "bundle_format": 2,
   "parent_skill": "netease-finance-topic-ops",
   "bundled_skills": [
-    "mx-finance-search",
     "tencent-news",
     "wechat-article-search",
     "news-aggregator-skill",
@@ -10,11 +9,6 @@
     "a-stock-analysis"
   ],
   "required_api_keys_for_full_coverage": [
-    {
-      "name": "EM_API_KEY",
-      "storage": "environment variable",
-      "provider": "Eastmoney MX Finance"
-    },
     {
       "name": "Tencent News API Key",
       "storage": "official tencent-news-cli credential store",
