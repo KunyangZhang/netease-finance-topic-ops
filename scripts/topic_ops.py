@@ -147,6 +147,38 @@ CREATE TABLE IF NOT EXISTS search_materials (
 );
 CREATE INDEX IF NOT EXISTS idx_search_materials_date ON search_materials(search_date);
 CREATE INDEX IF NOT EXISTS idx_search_materials_channel ON search_materials(channel);
+CREATE TABLE IF NOT EXISTS raw_search_materials (
+  result_id TEXT NOT NULL,
+  search_date TEXT NOT NULL,
+  query TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  source_channel TEXT,
+  title TEXT NOT NULL,
+  summary_text TEXT,
+  url TEXT NOT NULL,
+  normalized_url TEXT NOT NULL,
+  published_at TEXT NOT NULL,
+  accessed_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(search_date, result_id),
+  UNIQUE(search_date, normalized_url)
+);
+CREATE TABLE IF NOT EXISTS material_reviews (
+  search_date TEXT NOT NULL,
+  result_id TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('include','exclude')),
+  industry TEXT,
+  source_channel TEXT,
+  channel_category TEXT,
+  grade TEXT,
+  reason TEXT NOT NULL,
+  screened_by TEXT NOT NULL,
+  screened_at TEXT NOT NULL,
+  PRIMARY KEY(search_date, result_id),
+  FOREIGN KEY(search_date, result_id) REFERENCES raw_search_materials(search_date, result_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_raw_search_materials_date ON raw_search_materials(search_date);
+CREATE INDEX IF NOT EXISTS idx_material_reviews_decision ON material_reviews(search_date, decision);
 """
 
 
@@ -180,9 +212,9 @@ def parse_date(value: Any) -> date | None:
         return None
 
 
-def in_four_day_window(value: Any, search_date: date) -> bool:
+def in_three_day_window(value: Any, search_date: date) -> bool:
     published = parse_date(value)
-    return published is not None and search_date - timedelta(days=3) <= published <= search_date
+    return published is not None and search_date - timedelta(days=2) <= published <= search_date
 
 
 def normalize_url(value: Any) -> str:
@@ -227,15 +259,74 @@ def material_source_name(item: dict[str, Any]) -> str:
 
 
 def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
-    unique: dict[str, dict[str, Any]] = {}
-    for item in payload.get("materials", []):
-        normalized = normalize_url(item.get("url"))
-        if not normalized or not in_four_day_window(item.get("published_at"), search_day):
+    raw_unique: dict[str, dict[str, Any]] = {}
+    raw_by_id: dict[str, dict[str, Any]] = {}
+    excluded_evidence_materials = 0
+    for item in payload.get("raw_materials", payload.get("materials", [])):
+        if material_source_name(item) == "巨潮资讯网":
+            excluded_evidence_materials += 1
             continue
-        unique.setdefault(normalized, item)
+        normalized = normalize_url(item.get("url"))
+        if not normalized or not in_three_day_window(item.get("published_at"), search_day):
+            continue
+        if normalized in raw_unique:
+            continue
+        raw_unique[normalized] = item
+        result_id = str(item.get("result_id") or hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:20])
+        raw_by_id[result_id] = item
+
+    reviews_by_id: dict[str, dict[str, Any]] = {}
+    duplicate_review_ids: set[str] = set()
+    orphan_review_ids: set[str] = set()
+    for review in payload.get("material_reviews", []):
+        result_id = str(review.get("result_id") or "").strip()
+        if not result_id or result_id not in raw_by_id:
+            if result_id:
+                orphan_review_ids.add(result_id)
+            continue
+        if result_id in reviews_by_id:
+            duplicate_review_ids.add(result_id)
+            continue
+        reviews_by_id[result_id] = review
+
+    unique: dict[str, dict[str, Any]] = {}
+    invalid_review_ids: list[str] = []
+    for result_id, item in raw_by_id.items():
+        review = reviews_by_id.get(result_id)
+        if not review:
+            continue
+        decision = str(review.get("decision") or "").strip().lower()
+        reason = str(review.get("reason") or "").strip()
+        screened_by = str(review.get("screened_by") or "").strip()
+        screened_at = str(review.get("screened_at") or "").strip()
+        if decision not in {"include", "exclude"} or not reason or not screened_by or not screened_at:
+            invalid_review_ids.append(result_id)
+            continue
+        if decision != "include":
+            continue
+        grade = str(review.get("grade") or "").upper()
+        category = str(review.get("channel_category") or item.get("channel_category") or "").strip()
+        if grade not in {"S", "A", "B", "C", "D"} or not category:
+            invalid_review_ids.append(result_id)
+            continue
+        enriched = dict(item)
+        enriched.update({
+            "grade": grade,
+            "channel_category": category,
+            "source_channel": review.get("source_channel") or item.get("source_channel"),
+            "screening_reason": reason,
+            "screened_by": screened_by,
+            "screened_at": screened_at,
+        })
+        unique[normalize_url(item.get("url"))] = enriched
     channels = {str(item.get("channel", "")).strip().lower() for item in unique.values()}
     has_web_search = "web_search" in channels
+    has_tencent_news = "tencent_news_cli" in channels or "tencent_news" in channels
     web_material_count = sum(str(item.get("channel", "")).strip().lower() == "web_search" for item in unique.values())
+    tencent_material_count = sum(
+        str(item.get("channel", "")).strip().lower() in {"tencent_news", "tencent_news_cli"}
+        for item in unique.values()
+    )
     s_count = sum(str(item.get("grade", "")).strip().upper() == "S" for item in unique.values())
     source_counts: dict[str, int] = {}
     for item in unique.values():
@@ -252,10 +343,21 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     missing_attempts = [name for name in NAMED_EDITORIAL_SOURCES if name not in attempted_sources]
     largest_source = max(source_counts.items(), key=lambda pair: pair[1], default=("", 0))
     failures = []
+    unreviewed_count = len(raw_by_id) - len(reviews_by_id)
+    if len(raw_unique) < 100:
+        failures.append(f"三天内原始去重资料不足100条：{len(raw_unique)}条")
+    if unreviewed_count:
+        failures.append(f"子agent尚未逐条审阅全部原始资料：缺{unreviewed_count}条")
+    if duplicate_review_ids:
+        failures.append(f"存在重复审阅记录：{len(duplicate_review_ids)}条")
+    if orphan_review_ids:
+        failures.append(f"存在无法对应原始资料的审阅记录：{len(orphan_review_ids)}条")
+    if invalid_review_ids:
+        failures.append(f"存在字段不完整的审阅记录：{len(set(invalid_review_ids))}条")
     if len(unique) < 100:
-        failures.append(f"四天内去重资料不足100条：{len(unique)}条")
-    if not has_web_search:
-        failures.append("未记录Web Search资料")
+        failures.append(f"子agent语义筛选后的合格资料不足100条：{len(unique)}条")
+    if not (has_web_search or has_tencent_news):
+        failures.append("未记录Web Search或腾讯新闻CLI资料")
     if s_count < 20:
         failures.append(f"S级资料不足20条：{s_count}条")
     if missing_attempts:
@@ -273,15 +375,23 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
         failures.append(f"单一来源占比超过50%：{largest_source[0]} {largest_source[1]}/{len(unique)}")
     return {
         "ready": not failures,
+        "raw_window_materials": len(raw_unique),
+        "reviewed_materials": len(reviews_by_id),
+        "excluded_materials": sum(
+            str(review.get("decision") or "").lower() == "exclude"
+            for review in reviews_by_id.values()
+        ),
         "qualified_materials": len(unique),
         "web_search_materials": web_material_count,
+        "tencent_news_materials": tencent_material_count,
+        "excluded_cninfo_evidence_materials": excluded_evidence_materials,
         "s_grade_materials": s_count,
         "source_distribution": source_counts,
         "named_editorial_distribution": named_counts,
         "authoritative_media_materials": authoritative_count,
         "business_media_materials": business_count,
         "named_editorial_materials": named_editorial_count,
-        "window_start": (search_day - timedelta(days=3)).isoformat(),
+        "window_start": (search_day - timedelta(days=2)).isoformat(),
         "window_end": search_day.isoformat(),
         "failures": failures,
         "items": unique,
@@ -323,12 +433,12 @@ def score_topic(topic: dict[str, Any]) -> tuple[dict[str, int], int]:
 def source_gate(sources: list[dict[str, Any]], search_day: date) -> tuple[bool, str]:
     if not sources:
         return False, "没有绑定信源"
-    stale = [s.get("source_id") or s.get("url") or "未命名信源" for s in sources if not in_four_day_window(s.get("published_at"), search_day)]
+    stale = [s.get("source_id") or s.get("url") or "未命名信源" for s in sources if not in_three_day_window(s.get("published_at"), search_day)]
     if stale:
-        return False, f"存在发布时间缺失或不在四天窗口内的信源：{', '.join(map(str, stale))}"
+        return False, f"存在发布时间缺失或不在三天窗口内的信源：{', '.join(map(str, stale))}"
     has_s = any(str(s.get("grade", "")).upper() == "S" and s.get("directly_citable") for s in sources)
     if not has_s:
-        return False, "缺少四天窗口内且可直接引用的S级信源"
+        return False, "缺少三天窗口内且可直接引用的S级信源"
     return True, ""
 
 
@@ -378,6 +488,39 @@ def ingest(args: argparse.Namespace) -> None:
                 (run.get("search_date"), log.get("channel", "unknown"), log.get("query", ""), log.get("status", "unknown"), log.get("result_count"), log.get("searched_at", stamp), log.get("time_window"), log.get("error")),
             )
         conn.execute("DELETE FROM search_materials WHERE search_date=?", (search_day.isoformat(),))
+        conn.execute("DELETE FROM material_reviews WHERE search_date=?", (search_day.isoformat(),))
+        conn.execute("DELETE FROM raw_search_materials WHERE search_date=?", (search_day.isoformat(),))
+        raw_items = payload.get("raw_materials", payload.get("materials", []))
+        raw_ids: dict[str, str] = {}
+        for item in raw_items:
+            if material_source_name(item) == "巨潮资讯网":
+                continue
+            normalized_material_url = normalize_url(item.get("url"))
+            if not normalized_material_url or not in_three_day_window(item.get("published_at"), search_day):
+                continue
+            result_id = str(item.get("result_id") or hashlib.sha256(normalized_material_url.encode("utf-8")).hexdigest()[:20])
+            if normalized_material_url in raw_ids:
+                continue
+            raw_ids[normalized_material_url] = result_id
+            conn.execute(
+                """INSERT INTO raw_search_materials(result_id,search_date,query,channel,source_channel,title,summary_text,url,normalized_url,published_at,accessed_at,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (result_id, search_day.isoformat(), item.get("query", ""), item.get("channel", "unknown"),
+                 item.get("source_channel"), item.get("title", "未命名资料"), item.get("summary") or item.get("clue"),
+                 item.get("url", ""), normalized_material_url, item.get("published_at"), item.get("accessed_at", stamp), stamp),
+            )
+        for review in payload.get("material_reviews", []):
+            result_id = str(review.get("result_id") or "").strip()
+            if result_id not in raw_ids.values():
+                continue
+            conn.execute(
+                """INSERT INTO material_reviews(search_date,result_id,decision,industry,source_channel,channel_category,grade,reason,screened_by,screened_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (search_day.isoformat(), result_id, str(review.get("decision") or "").lower(), review.get("industry"),
+                 review.get("source_channel"), review.get("channel_category"),
+                 str(review.get("grade") or "").upper() or None, review.get("reason", ""),
+                 review.get("screened_by", ""), review.get("screened_at", "")),
+            )
         for normalized_material_url, item in gate["items"].items():
             result_id = str(item.get("result_id") or hashlib.sha256(normalized_material_url.encode("utf-8")).hexdigest()[:20])
             conn.execute(
@@ -456,7 +599,13 @@ def ingest(args: argparse.Namespace) -> None:
             topic.update({"status": status, "fingerprint": fingerprint, "similarity": round(similarity, 4), "similar_topic_id": dup_id, "scores": scores, "score_total": total})
             normalized.append(topic)
     public_gate = {key: value for key, value in gate.items() if key != "items"}
-    out = {"run": payload.get("run", {}), "search_gate": public_gate, "searches": payload.get("searches", []), "materials": payload.get("materials", []), "topics": normalized}
+    out = {
+        "run": payload.get("run", {}), "search_gate": public_gate,
+        "searches": payload.get("searches", []),
+        "raw_materials": payload.get("raw_materials", payload.get("materials", [])),
+        "material_reviews": payload.get("material_reviews", []),
+        "materials": list(gate["items"].values()), "topics": normalized,
+    }
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output).write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")

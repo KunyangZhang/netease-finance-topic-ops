@@ -38,6 +38,10 @@ def validate_db(path: Path) -> dict:
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND lower(channel)='web_search' AND search_date=?",
         (report_date,),
     ).fetchone()[0] if report_date else 0
+    tencent_count = conn.execute(
+        "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND lower(channel) IN ('tencent_news','tencent_news_cli') AND search_date=?",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0
     s_material_count = conn.execute(
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND upper(grade)='S' AND search_date=?",
         (report_date,),
@@ -57,9 +61,9 @@ def validate_db(path: Path) -> dict:
         )
     failures = []
     if material_count < 100:
-        failures.append(f"四天内去重资料不足100条：{material_count}条")
-    if web_count == 0:
-        failures.append("未记录Web Search资料")
+        failures.append(f"三天内去重资料不足100条：{material_count}条")
+    if web_count == 0 and tencent_count == 0:
+        failures.append("未记录Web Search或腾讯新闻CLI资料")
     if final_count < 4:
         failures.append(f"成功选题不足4条：{final_count}条")
     return {
@@ -70,6 +74,7 @@ def validate_db(path: Path) -> dict:
         "orphans": orphan_count,
         "qualified_materials": material_count,
         "web_search_materials": web_count,
+        "tencent_news_materials": tencent_count,
         "s_grade_materials": s_material_count,
         "final_without_s": final_without_s,
         "complete": not failures,

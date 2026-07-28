@@ -21,7 +21,9 @@ SQLite另保存逐条搜索资料；搜索日志只记录查询批次，不能�
 
 ### 搜索资料
 
-结果ID、搜索日期、查询词、检索方式、实际来源渠道、渠道类别、标题、URL、规范化URL、信源等级、发布时间、抓取时间、线索摘要。检索方式记录 `web_search` 或具体内嵌工具，来源渠道记录具体平台；不得用检索工具名覆盖实际来源。渠道类别统一使用 `official_primary`、`court_record`、`authoritative_media`、`financial_data`、`business_tech_media`、`company_risk_data`、`consumer_complaint`、`social_signal`、`supplemental_tool` 或 `supplemental_signal`。每个搜索批次另存执行状态、开始与结束时间、耗时、返回数、四天内合格数和错误。并发批次必须保留独立记录，不能合并成一个成功状态。选题前先丢弃不在四天窗口内的条目，再按规范化URL去重，并按实际来源渠道计算占比和指定媒体配额。
+搜索数据分为两层。`raw_materials` 保存结果ID、搜索日期、查询词、检索方式、抓取入口、标题、摘要或正文片段、URL、规范化URL、发布时间和抓取时间；除三天时效、URL有效性和重复URL外，采集阶段不得按关键词删除。`material_reviews` 保存结果ID、纳入或排除决定、行业、实际来源渠道、渠道类别、S至D等级、语义判断理由、筛选子agent和筛选时间。巨潮等官方补证另绑定到候选，不计入原始新闻池数量。
+
+检索方式记录 `web_search` 或具体工具，来源渠道记录实际平台；不得用检索工具名覆盖实际来源。渠道类别统一使用 `official_primary`、`court_record`、`authoritative_media`、`financial_data`、`business_tech_media`、`company_risk_data`、`consumer_complaint`、`social_signal`、`supplemental_tool` 或 `supplemental_signal`。每个搜索批次另存执行状态、开始与结束时间、耗时、返回数、三天窗口内原始数和错误。并发批次必须保留独立记录，不能合并成一个成功状态。选题前必须验证每个原始结果ID恰有一条完整审阅记录，再只用 `include` 项计算100条门槛、信源占比和媒体配额。
 
 ### Word事实段
 
@@ -51,7 +53,7 @@ SQLite另保存逐条搜索资料；搜索日志只记录查询批次，不能�
 | 延展性 | 10 |
 | 证据完整度 | 10 |
 
-总分仅用于排序；触发否决项时总分不覆盖否决结果。S级证据或四天时效缺失属于硬门槛，不得用高分覆盖。
+总分仅用于排序；触发否决项时总分不覆盖否决结果。S级证据或三天时效缺失属于硬门槛，不得用高分覆盖。
 
 ## 去重
 
