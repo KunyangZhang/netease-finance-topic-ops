@@ -29,6 +29,9 @@ VALID_STATUSES = {
     "candidate", "needs_verification", "shortlisted", "submitted", "approved",
     "published", "rejected", "duplicate", "expired",
 }
+NAMED_EDITORIAL_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀")
+AUTHORITATIVE_SOURCES = ("界面新闻", "澎湃新闻")
+BUSINESS_SOURCES = ("虎嗅", "36氪", "金错刀")
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -195,6 +198,34 @@ def normalize_url(value: Any) -> str:
     return urlunsplit((parsed.scheme.lower(), parsed.netloc.lower(), path, query, ""))
 
 
+def material_source_name(item: dict[str, Any]) -> str:
+    explicit = str(item.get("source_channel") or "").strip()
+    aliases = {
+        "界面": "界面新闻", "界面新闻": "界面新闻",
+        "澎湃": "澎湃新闻", "澎湃新闻": "澎湃新闻",
+        "虎嗅": "虎嗅", "虎嗅网": "虎嗅",
+        "36kr": "36氪", "36氪": "36氪",
+        "金错刀": "金错刀", "金错刀品类冠军": "金错刀",
+        "巨潮资讯": "巨潮资讯网", "巨潮资讯网": "巨潮资讯网",
+    }
+    if explicit in aliases:
+        return aliases[explicit]
+    if explicit.startswith("金错刀"):
+        return "金错刀"
+    host = urlsplit(str(item.get("url") or "")).netloc.lower()
+    domain_names = {
+        "jiemian.com": "界面新闻",
+        "thepaper.cn": "澎湃新闻",
+        "huxiu.com": "虎嗅",
+        "36kr.com": "36氪",
+        "cninfo.com.cn": "巨潮资讯网",
+    }
+    for domain, name in domain_names.items():
+        if host == domain or host.endswith(f".{domain}"):
+            return name
+    return explicit or host or str(item.get("channel") or "unknown").strip()
+
+
 def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     unique: dict[str, dict[str, Any]] = {}
     for item in payload.get("materials", []):
@@ -206,16 +237,50 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     has_web_search = "web_search" in channels
     web_material_count = sum(str(item.get("channel", "")).strip().lower() == "web_search" for item in unique.values())
     s_count = sum(str(item.get("grade", "")).strip().upper() == "S" for item in unique.values())
+    source_counts: dict[str, int] = {}
+    for item in unique.values():
+        name = material_source_name(item)
+        source_counts[name] = source_counts.get(name, 0) + 1
+    named_counts = {name: source_counts.get(name, 0) for name in NAMED_EDITORIAL_SOURCES}
+    authoritative_count = sum(named_counts[name] for name in AUTHORITATIVE_SOURCES)
+    business_count = sum(named_counts[name] for name in BUSINESS_SOURCES)
+    named_editorial_count = authoritative_count + business_count
+    attempted_sources = {
+        material_source_name({"source_channel": log.get("source_channel"), "channel": log.get("channel")})
+        for log in payload.get("searches", [])
+    }
+    missing_attempts = [name for name in NAMED_EDITORIAL_SOURCES if name not in attempted_sources]
+    largest_source = max(source_counts.items(), key=lambda pair: pair[1], default=("", 0))
     failures = []
     if len(unique) < 100:
         failures.append(f"四天内去重资料不足100条：{len(unique)}条")
     if not has_web_search:
         failures.append("未记录Web Search资料")
+    if s_count < 20:
+        failures.append(f"S级资料不足20条：{s_count}条")
+    if missing_attempts:
+        failures.append(f"未逐站搜索：{', '.join(missing_attempts)}")
+    if authoritative_count < 15:
+        failures.append(f"界面新闻与澎湃新闻合计不足15条：{authoritative_count}条")
+    for source in AUTHORITATIVE_SOURCES:
+        if named_counts[source] < 3:
+            failures.append(f"{source}不足3条：{named_counts[source]}条")
+    if business_count < 20:
+        failures.append(f"虎嗅、36氪与金错刀合计不足20条：{business_count}条")
+    if named_editorial_count < 35:
+        failures.append(f"五个指定媒体合计不足35条：{named_editorial_count}条")
+    if unique and largest_source[1] / len(unique) > 0.5:
+        failures.append(f"单一来源占比超过50%：{largest_source[0]} {largest_source[1]}/{len(unique)}")
     return {
         "ready": not failures,
         "qualified_materials": len(unique),
         "web_search_materials": web_material_count,
         "s_grade_materials": s_count,
+        "source_distribution": source_counts,
+        "named_editorial_distribution": named_counts,
+        "authoritative_media_materials": authoritative_count,
+        "business_media_materials": business_count,
+        "named_editorial_materials": named_editorial_count,
         "window_start": (search_day - timedelta(days=3)).isoformat(),
         "window_end": search_day.isoformat(),
         "failures": failures,

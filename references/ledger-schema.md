@@ -21,7 +21,7 @@ SQLite另保存逐条搜索资料；搜索日志只记录查询批次，不能�
 
 ### 搜索资料
 
-结果ID、搜索日期、查询词、检索方式、实际来源渠道、渠道类别、标题、URL、规范化URL、信源等级、发布时间、抓取时间、线索摘要。检索方式记录 `web_search` 或具体内嵌工具，来源渠道记录具体平台；不得用检索工具名覆盖实际来源。渠道类别统一使用 `official_primary`、`court_record`、`authoritative_media`、`financial_data`、`business_tech_media`、`company_risk_data`、`consumer_complaint`、`social_signal`、`supplemental_tool` 或 `supplemental_signal`。选题前先丢弃不在四天窗口内的条目，再按规范化URL去重，合格资料必须至少100条并包含Web Search结果。
+结果ID、搜索日期、查询词、检索方式、实际来源渠道、渠道类别、标题、URL、规范化URL、信源等级、发布时间、抓取时间、线索摘要。检索方式记录 `web_search` 或具体内嵌工具，来源渠道记录具体平台；不得用检索工具名覆盖实际来源。渠道类别统一使用 `official_primary`、`court_record`、`authoritative_media`、`financial_data`、`business_tech_media`、`company_risk_data`、`consumer_complaint`、`social_signal`、`supplemental_tool` 或 `supplemental_signal`。每个搜索批次另存执行状态、开始与结束时间、耗时、返回数、四天内合格数和错误。并发批次必须保留独立记录，不能合并成一个成功状态。选题前先丢弃不在四天窗口内的条目，再按规范化URL去重，并按实际来源渠道计算占比和指定媒体配额。
 
 ### Word事实段
 
