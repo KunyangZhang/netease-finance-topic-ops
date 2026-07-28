@@ -65,6 +65,13 @@ def iso(stamp: datetime) -> str:
 
 
 def infer_year_stamp(text: str, search_day: date) -> datetime | None:
+    relative = re.search(r"(今天|昨天)\s*(\d{1,2}):(\d{2})", text)
+    if relative:
+        label, hour, minute = relative.groups()
+        target_day = search_day - timedelta(days=1 if label == "昨天" else 0)
+        return datetime.combine(
+            target_day, datetime.min.time(), tzinfo=SHANGHAI
+        ).replace(hour=int(hour), minute=int(minute))
     match = re.search(r"(\d{2})/(\d{2})\s+(\d{2}):(\d{2})", text)
     if not match:
         return None
@@ -128,31 +135,111 @@ def jiemian_rows(markup: str, category: str, search_day: date) -> tuple[list[dic
     return items, stamps
 
 
+def jiemian_newsflash_rows(
+    markup: str, channel: str, search_day: date
+) -> tuple[list[dict[str, Any]], list[datetime]]:
+    soup = BeautifulSoup(markup, "html.parser")
+    items: list[dict[str, Any]] = []
+    stamps: list[datetime] = []
+    for row in soup.select(".columns-right-center__newsflash-item[data-time]"):
+        link = row.select_one("h4 a[href]")
+        if not link:
+            continue
+        try:
+            stamp = datetime.fromtimestamp(int(row.get("data-time", "0")), SHANGHAI)
+        except (TypeError, ValueError, OSError):
+            continue
+        stamps.append(stamp)
+        if in_window(stamp, search_day):
+            summary_node = row.select_one(".columns-right-center__newsflash-content__summary")
+            items.append({
+                "title": link.get_text(" ", strip=True),
+                "url": urllib.parse.urljoin("https://www.jiemian.com", link.get("href", "")),
+                "published_at": iso(stamp),
+                "query": channel,
+                "source_channel": "界面新闻",
+                "channel": "direct_site",
+                "summary": summary_node.get_text(" ", strip=True) if summary_node else "",
+            })
+    return items, stamps
+
+
+def jiemian_newsflash_api_rows(
+    rows: list[dict[str, Any]], channel: str, search_day: date
+) -> tuple[list[dict[str, Any]], list[datetime]]:
+    items: list[dict[str, Any]] = []
+    stamps: list[datetime] = []
+    for row in rows:
+        try:
+            stamp = datetime.fromtimestamp(int(row.get("publishtime", 0)), SHANGHAI)
+        except (TypeError, ValueError, OSError):
+            continue
+        stamps.append(stamp)
+        if in_window(stamp, search_day):
+            article_id = str(row.get("id") or "")
+            items.append({
+                "title": BeautifulSoup(str(row.get("title") or ""), "html.parser").get_text(" ", strip=True),
+                "url": f"https://www.jiemian.com/article/{article_id}.html",
+                "published_at": iso(stamp),
+                "query": channel,
+                "source_channel": "界面新闻",
+                "channel": "direct_site",
+                "summary": BeautifulSoup(str(row.get("summary") or ""), "html.parser").get_text(" ", strip=True),
+            })
+    return items, stamps
+
+
 def test_jiemian(search_day: date) -> SourceResult:
     categories = {
-        "消费": 31, "时尚": 68, "医药": 472, "食品": 845, "酒业": 676,
+        "财经": 800, "金融": 9, "证券": 112, "投资": 86, "IPO": 699,
+        "宏观": 174, "股市": 418, "财富": 410, "消费": 31, "时尚": 68,
+        "医药": 472, "食品": 845, "酒业": 676,
         "零售": 847, "美妆": 838, "餐饮": 848, "美食美酒": 865,
     }
-    result = SourceResult(source="界面新闻", queries=list(categories))
+    newsflash_channels = {
+        "今日热点": ("1324kb", "1324"),
+        "公司头条": ("1322kb", "1322"),
+        "股市前沿": ("1327kb", "1327"),
+        "监管通报": ("1330kb", "1330"),
+        "财经速览": ("1326kb", "1326"),
+    }
+    result = SourceResult(source="界面新闻", queries=[*categories, *newsflash_channels])
     all_items: list[dict[str, Any]] = []
     oldest: datetime | None = None
     incomplete: list[str] = []
     crossed_count = 0
     for category, category_id in categories.items():
         crossed = False
+        pagination: dict[str, str] | None = None
         for page_number in range(1, MAX_PAGES + 1):
             if page_number == 1:
                 markup = fetch(f"https://www.jiemian.com/lists/{category_id}.html").text
+                page_soup = BeautifulSoup(markup, "html.parser")
+                load_more = page_soup.select_one(".channel-load-more[data-action='async_load_more']")
+                if load_more:
+                    pagination = {
+                        "tid": str(load_more.get("data-tid") or ""),
+                        "tpl": str(load_more.get("data-tpl") or ""),
+                        "cid": str(load_more.get("data-cid") or category_id),
+                        "repeat": str(load_more.get("data-repeat") or ""),
+                        "list_type": str(load_more.get("data-list_type") or ""),
+                    }
             else:
-                response = fetch(
-                    "https://a.jiemian.com/index.php?m=newLists&a=loadMore",
-                    params={"tid": category_id, "page": page_number, "tpl": "card",
-                            "cid": "", "repeat": "", "list_type": ""},
-                ).text
-                match = re.match(r"jsonpReturn\((.*)\)\s*$", response, re.S)
+                if not pagination:
+                    break
+                try:
+                    response = fetch(
+                        "https://a.jiemian.com/index.php?m=newLists&a=loadMore",
+                        params={**pagination, "page": page_number},
+                        headers={"Referer": f"https://www.jiemian.com/lists/{category_id}.html"},
+                    ).text
+                except requests.RequestException:
+                    break
+                match = re.match(r"jsonpReturn\((.*)\)\s*;?\s*$", response, re.S)
                 if not match:
                     break
-                markup = str(json.loads(match.group(1)).get("html") or "")
+                response_data = json.loads(match.group(1))
+                markup = str(response_data.get("html") or "")
             page_items, stamps = jiemian_rows(markup, category, search_day)
             result.pages_fetched += 1
             result.returned_count += len(stamps)
@@ -167,12 +254,67 @@ def test_jiemian(search_day: date) -> SourceResult:
                 break
         if not crossed:
             incomplete.append(category)
+
+    endpoint = "https://papi.jiemian.com/page/api/kuaixun/getlistmore"
+    for channel, (cid, tagid) in newsflash_channels.items():
+        page_url = f"https://www.jiemian.com/lists/{cid}.html"
+        markup = fetch(page_url).text
+        page_items, stamps = jiemian_newsflash_rows(markup, channel, search_day)
+        result.pages_fetched += 1
+        result.returned_count += len(stamps)
+        all_items.extend(page_items)
+        if not stamps:
+            incomplete.append(channel)
+            continue
+        cursor = min(int(stamp.timestamp()) for stamp in stamps)
+        oldest = min(oldest, min(stamps)) if oldest else min(stamps)
+        crossed = min(stamps).date() < window_start(search_day)
+        seen_ids: set[str] = set()
+        for _ in range(MAX_PAGES - 1):
+            if crossed:
+                break
+            response_rows: list[dict[str, Any]] = []
+            # The public endpoint validates its time cursor. Trying a small set of
+            # backward offsets keeps the sequence monotonic without keyword filtering.
+            for offset in (0, -60, -120, -300, -600, -900):
+                response = fetch(
+                    endpoint,
+                    params={"cid": cid, "start_time": cursor + offset, "page": 2, "tagid": tagid},
+                    headers={"Referer": page_url, "X-Requested-With": "XMLHttpRequest"},
+                )
+                response.raise_for_status()
+                data = response.json()
+                candidate = (data.get("result") or {}).get("list", []) if isinstance(data.get("result"), dict) else []
+                candidate_ids = {str(row.get("id") or "") for row in candidate}
+                candidate_stamps = [int(row.get("publishtime", 0)) for row in candidate]
+                if (
+                    str(data.get("code")) == "0" and candidate_stamps
+                    and min(candidate_stamps) < cursor and bool(candidate_ids - seen_ids)
+                ):
+                    response_rows = candidate
+                    seen_ids.update(candidate_ids)
+                    break
+            if not response_rows:
+                break
+            api_items, api_stamps = jiemian_newsflash_api_rows(response_rows, channel, search_day)
+            result.pages_fetched += 1
+            result.returned_count += len(api_stamps)
+            all_items.extend(api_items)
+            page_oldest = min(api_stamps)
+            oldest = min(oldest, page_oldest) if oldest else page_oldest
+            cursor = int(page_oldest.timestamp())
+            crossed = page_oldest.date() < window_start(search_day)
+        if crossed:
+            crossed_count += 1
+        else:
+            incomplete.append(channel)
     result.items = deduplicate(all_items)
-    result.boundary_crossed = crossed_count == len(categories)
+    target_count = len(categories) + len(newsflash_channels)
+    result.boundary_crossed = crossed_count == target_count
     result.coverage_complete = not incomplete
     result.oldest_fetched_at = iso(oldest) if oldest else None
     result.coverage_note = (
-        "9个目标频道均已翻页越过三天窗口，频道间重复文章已按URL去重"
+        f"{target_count}个财经、消费及快报入口均已翻页越过三天窗口，入口间重复文章已按URL去重"
         if not incomplete else f"未越过时间边界的频道：{', '.join(incomplete)}"
     )
     if incomplete:
