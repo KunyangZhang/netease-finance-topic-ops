@@ -6,18 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from xml.sax.saxutils import escape
 from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.enum.style import WD_STYLE_TYPE
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.opc.constants import CONTENT_TYPE as CT
-from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.opc.packuri import PackURI
-from docx.opc.part import Part
 from docx.shared import Cm, Pt
 
 FINAL_STATUSES = {"submitted", "approved"}
@@ -28,6 +21,7 @@ def set_font(run, name="宋体", size=11, bold=False) -> None:
     run.font.size = Pt(size)
     run.font.bold = bold
     run.font.superscript = False
+    run.font.subscript = False
     run._element.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), name)
 
 
@@ -81,51 +75,12 @@ def source_text(source: dict) -> str:
     return f"【{grade}】{source.get('name', '未知来源')}：《{source.get('title', '未命名原文')}》{doc_no}，{pub}，{source.get('url', '')}（抓取日期：{accessed}）"
 
 
-def footnote_source_text(source: dict) -> str:
-    pub = chinese_date(source.get("published_at", ""), "日期未注明")
-    return f"{source.get('name', '未知来源')}：《{source.get('title', '未命名原文')}》，{pub}，{source.get('url', '')}。"
-
-
 def format_body(paragraph, *, line_spacing: float = 1.15) -> None:
     paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
     paragraph.paragraph_format.line_spacing = line_spacing
     paragraph.paragraph_format.first_line_indent = Pt(0)
-
-
-def add_footnote_reference(paragraph, note_id: int) -> None:
-    run = paragraph.add_run()
-    properties = run._r.get_or_add_rPr()
-    style = OxmlElement("w:rStyle")
-    style.set(qn("w:val"), "FootnoteReference")
-    properties.append(style)
-    reference = OxmlElement("w:footnoteReference")
-    reference.set(qn("w:id"), str(note_id))
-    run._r.append(reference)
-
-
-def add_footnotes_part(doc: Document, notes: list[tuple[int, str]]) -> None:
-    if not notes:
-        return
-    rows = [
-        '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>',
-        '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>',
-    ]
-    for note_id, note_text in notes:
-        rows.append(
-            f'<w:footnote w:id="{note_id}"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/></w:pPr>'
-            '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>'
-            f'<w:r><w:t xml:space="preserve"> {escape(note_text)}</w:t></w:r></w:p></w:footnote>'
-        )
-    xml = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        + "".join(rows)
-        + "</w:footnotes>"
-    ).encode("utf-8")
-    part = Part(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES, xml, doc.part.package)
-    doc.part.relate_to(part, RT.FOOTNOTES)
 
 
 def validate_topic(topic: dict) -> None:
@@ -178,10 +133,6 @@ def build(args: argparse.Namespace) -> None:
     normal.font.size = Pt(10.5)
     normal._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
 
-    if "List Bullet" not in doc.styles:
-        list_style = doc.styles.add_style("List Bullet", WD_STYLE_TYPE.PARAGRAPH)
-        list_style.base_style = normal
-
     date_text = topic_date(payload.get("run", {}).get("search_date", ""), "日期未注明")
     heading = doc.add_paragraph()
     format_body(heading)
@@ -204,7 +155,6 @@ def build(args: argparse.Namespace) -> None:
         format_body(empty)
         set_font(empty.add_run("本次未形成符合全部门槛的成功选题。"))
 
-    footnotes: list[tuple[int, str]] = []
     for topic_no, topic in enumerate(topics, 1):
         if topic_no > 1:
             doc.add_page_break()
@@ -233,12 +183,8 @@ def build(args: argparse.Namespace) -> None:
             paragraph = doc.add_paragraph()
             format_body(paragraph)
             set_font(paragraph.add_run(trigger_text), size=10.5)
-            if trigger_sources:
-                note_id = len(footnotes) + 1
-                add_footnote_reference(paragraph, note_id)
-                footnotes.append((note_id, " ".join(footnote_source_text(source) for source in trigger_sources)))
-                for source in trigger_sources:
-                    used_sources.setdefault(str(source.get("source_id")), source)
+            for source in trigger_sources:
+                used_sources.setdefault(str(source.get("source_id")), source)
         sections = topic.get("sections", [])
         for section_item in sections:
             paragraph = doc.add_paragraph()
@@ -251,17 +197,13 @@ def build(args: argparse.Namespace) -> None:
                     paragraph = doc.add_paragraph()
                     format_body(paragraph)
                     set_font(paragraph.add_run(label), size=10.5, bold=True)
-                point_sources = [sources[source_id] for source_id in point.get("source_ids", []) if source_id in sources]
                 for fact_idx, fact in enumerate(point.get("facts", [])):
                     conclusion, data = fact_text(fact, f"{topic['topic_id']}.facts[{fact_idx}]")
-                    paragraph = doc.add_paragraph(style="List Bullet")
+                    paragraph = doc.add_paragraph()
                     format_body(paragraph)
+                    set_font(paragraph.add_run("- "), size=10.5)
                     set_font(paragraph.add_run(f"{conclusion}："), size=10.5, bold=True)
                     set_font(paragraph.add_run(data), size=10.5)
-                    if point_sources:
-                        note_id = len(footnotes) + 1
-                        add_footnote_reference(paragraph, note_id)
-                        footnotes.append((note_id, " ".join(footnote_source_text(source) for source in point_sources)))
                 for source_id in point.get("source_ids", []):
                     source = sources.get(source_id)
                     if source:
@@ -275,9 +217,9 @@ def build(args: argparse.Namespace) -> None:
             format_body(paragraph)
             set_font(paragraph.add_run("提纲："), size=11, bold=True)
             for item in outline[:3]:
-                paragraph = doc.add_paragraph(style="List Bullet")
+                paragraph = doc.add_paragraph()
                 format_body(paragraph)
-                set_font(paragraph.add_run(str(item)), size=10.5)
+                set_font(paragraph.add_run(f"- {item}"), size=10.5)
 
     sources_heading = doc.add_paragraph()
     format_body(sources_heading)
@@ -295,9 +237,8 @@ def build(args: argparse.Namespace) -> None:
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    add_footnotes_part(doc, footnotes)
     doc.save(output)
-    print(json.dumps({"topics": len(topics), "sources": len(used_sources), "footnotes": len(footnotes), "complete": not failures, "failures": failures, "output": str(output.resolve())}, ensure_ascii=False))
+    print(json.dumps({"topics": len(topics), "sources": len(used_sources), "notes": 0, "complete": not failures, "failures": failures, "output": str(output.resolve())}, ensure_ascii=False))
 
 
 def main() -> None:

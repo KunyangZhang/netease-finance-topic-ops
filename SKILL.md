@@ -105,7 +105,7 @@ python scripts/build_workbook_fallback.py --input ledger-export.json --output �
 python scripts/generate_report.py --input normalized.json --output 每日财经选题.docx
 ```
 
-Word严格执行 `references/editorial-working-prompt.md`：使用“月.日选题”日期行、24至40字的结论式标题、2至3段新闻触发、2至3个按“结果、原因、检验”递进的核心矛盾、必要的行业延伸和可执行提纲。每个事实段统一写成`短结论：对应数据`，需要列举时使用Word原生圆点项目符号，不手打短横线。关键金额、比例、时间和判断使用Word原生脚注，文末另列去重后的“主要信源”。不得添加封面、目录、表格包装、图片或彩色装饰。即使搜索资料不足100条、成功选题不足4条或没有成功选题，也必须生成Word并写明实际结果与未达标原因。
+Word严格执行 `references/editorial-working-prompt.md`：使用“月.日选题”日期行、24至40字的结论式标题、2至3段新闻触发、2至3个按“结果、原因、检验”递进的核心矛盾、必要的行业延伸和可执行提纲。每个事实段统一写成`- 短结论：对应数据`，提纲条目同样以`- `开头，不使用Word原生圆点项目符号。正文不使用脚注、尾注、上标或下标，所有实际来源在文末“主要信源”去重列出。不得添加封面、目录、表格包装、图片或彩色装饰。即使搜索资料不足100条、成功选题不足4条或没有成功选题，也必须生成Word并写明实际结果与未达标原因。
 
 ### 9. 验证与交付
 
@@ -113,7 +113,7 @@ Word严格执行 `references/editorial-working-prompt.md`：使用“月.日选�
 python scripts/validate_outputs.py --db topic-ledger.sqlite --xlsx 每日选题台账.xlsx --docx 每日财经选题.docx
 ```
 
-必须检查：SQLite记录与关系完整性、按来源时间窗口去重的资料数、Web Search或腾讯新闻CLI覆盖、候选补证后的S级来源门槛、Excel四张工作表及公式错误、DOCX在任何结果下均存在、正文关键事实使用原生脚注而非手打编号、列举使用原生项目符号、文末存在“主要信源”、每个事实段符合`短结论：对应数据`，并完成 `references/editorial-working-prompt.md` 的静默自检。遵从用户要求，不进行图片渲染检查。
+必须检查：SQLite记录与关系完整性、按来源时间窗口去重的资料数、Web Search或腾讯新闻CLI覆盖、候选补证后的S级来源门槛、Excel四张工作表及公式错误、DOCX在任何结果下均存在、正文不含脚注、尾注、上标或下标、事实段和提纲使用普通段落且以`- `开头、文末存在“主要信源”、每个事实段符合`- 短结论：对应数据`，并完成 `references/editorial-working-prompt.md` 的静默自检。遵从用户要求，不进行图片渲染检查。
 
 交付时报告：搜索截止时间、各来源窗口、去重资料总数、Web Search与腾讯新闻CLI资料数、候选补证S级资料数、覆盖渠道、最终题数、淘汰与重复数量、未核验项、SQLite/Excel/Word路径及验证结果。不得把未执行的搜索或验证写成已完成。
 

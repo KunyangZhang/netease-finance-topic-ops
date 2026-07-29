@@ -58,7 +58,7 @@ def topic(index: int) -> dict:
 
 
 class GenerateReportTests(unittest.TestCase):
-    def test_generates_native_footnotes_bullets_and_editorial_layout(self) -> None:
+    def test_generates_hyphen_items_without_notes_or_native_bullets(self) -> None:
         payload = {
             "run": {"search_date": "2026-07-29"},
             "search_gate": {"failures": []},
@@ -72,16 +72,20 @@ class GenerateReportTests(unittest.TestCase):
             generate_report.build(argparse.Namespace(input=str(input_path), output=str(output_path)))
 
             report = validate_docx(output_path)
-            self.assertEqual(report["footnotes"], 8)
-            self.assertEqual(report["native_bullets"], 8)
+            self.assertEqual(report["notes"], 0)
+            self.assertEqual(report["superscript"], 0)
+            self.assertEqual(report["subscript"], 0)
+            self.assertEqual(report["native_bullets"], 0)
+            self.assertEqual(report["hyphen_items"], 8)
             self.assertEqual(report["fact_paragraphs"], 8)
 
             with zipfile.ZipFile(output_path) as archive:
-                self.assertIn("word/footnotes.xml", archive.namelist())
+                self.assertNotIn("word/footnotes.xml", archive.namelist())
                 document = ET.fromstring(archive.read("word/document.xml"))
                 paragraphs = ["".join(item.itertext()) for item in document.findall(f".//{{{W}}}p")]
                 self.assertIn("7.29选题", paragraphs)
                 self.assertIn("主要信源", paragraphs)
+                self.assertEqual(sum(item.startswith("- ") for item in paragraphs), 8)
                 page_breaks = [
                     item for item in document.findall(f".//{{{W}}}br")
                     if item.attrib.get(f"{{{W}}}type") == "page"

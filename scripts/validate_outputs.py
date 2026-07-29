@@ -115,31 +115,17 @@ def validate_docx(path: Path) -> dict:
         raise ValueError("DOCX was not generated")
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        if "word/endnotes.xml" in names:
-            raise ValueError("DOCX must not contain endnotes")
+        if "word/footnotes.xml" in names or "word/endnotes.xml" in names:
+            raise ValueError("DOCX must not contain footnotes or endnotes")
         document = ET.fromstring(archive.read("word/document.xml"))
-        footnote_references = document.findall(f".//{{{W}}}footnoteReference")
-        if document.findall(f".//{{{W}}}endnoteReference"):
-            raise ValueError("DOCX body contains endnote references")
-        if footnote_references and "word/footnotes.xml" not in names:
-            raise ValueError("DOCX contains footnote references without footnotes.xml")
-        footnote_count = 0
-        if "word/footnotes.xml" in names:
-            footnotes = ET.fromstring(archive.read("word/footnotes.xml"))
-            footnote_count = sum(
-                1 for item in footnotes.findall(f"{{{W}}}footnote")
-                if int(item.attrib.get(f"{{{W}}}id", "0")) > 0
-            )
-            if footnote_count != len(footnote_references):
-                raise ValueError(
-                    f"DOCX footnote mismatch: references={len(footnote_references)}, notes={footnote_count}"
-                )
-        superscript = [
-            item for item in document.findall(f".//{{{W}}}vertAlign")
-            if item.attrib.get(f"{{{W}}}val") == "superscript"
+        if document.findall(f".//{{{W}}}footnoteReference") or document.findall(f".//{{{W}}}endnoteReference"):
+            raise ValueError("DOCX body contains note references")
+        vertical_align = [
+            item.attrib.get(f"{{{W}}}val") for item in document.findall(f".//{{{W}}}vertAlign")
+            if item.attrib.get(f"{{{W}}}val") in {"superscript", "subscript"}
         ]
-        if superscript:
-            raise ValueError("DOCX body contains manually superscripted runs")
+        if vertical_align:
+            raise ValueError(f"DOCX body contains superscript or subscript runs: {vertical_align}")
         paragraphs = ["".join(paragraph.itertext()).strip() for paragraph in document.findall(f".//{{{W}}}p")]
         source_heading = "主要信源" if "主要信源" in paragraphs else "信息来源"
         if source_heading not in paragraphs:
@@ -152,27 +138,35 @@ def validate_docx(path: Path) -> dict:
             raise ValueError("DOCX does not report completion status and actual result")
         fact_count = 0
         native_bullets = 0
+        hyphen_items = 0
         for paragraph in document.findall(f".//{{{W}}}p"):
             ppr = paragraph.find(f"{{{W}}}pPr")
             style = ppr.find(f"{{{W}}}pStyle") if ppr is not None else None
-            if style is None or style.attrib.get(f"{{{W}}}val") != "ListBullet":
-                continue
-            native_bullets += 1
+            numbering = ppr.find(f"{{{W}}}numPr") if ppr is not None else None
+            if (style is not None and style.attrib.get(f"{{{W}}}val") == "ListBullet") or numbering is not None:
+                native_bullets += 1
             text = "".join(paragraph.itertext()).strip()
-            conclusion, separator, data = text.partition("：")
+            if not text.startswith("- "):
+                continue
+            hyphen_items += 1
+            conclusion, separator, data = text[2:].partition("：")
             if separator == "：":
                 fact_count += 1
                 if not 2 <= len(conclusion) <= 10 or not data.strip():
                     raise ValueError(f"invalid fact paragraph format: {text}")
                 if not all("\u3400" <= char <= "\u9fff" for char in conclusion):
                     raise ValueError(f"invalid fact conclusion: {conclusion}")
-        if fact_count and footnote_count == 0:
-            raise ValueError("DOCX fact paragraphs have no native footnotes")
+        if native_bullets:
+            raise ValueError(f"DOCX contains native bullet paragraphs: {native_bullets}")
+        if fact_count == 0:
+            raise ValueError("DOCX has no '- conclusion: data' fact paragraphs")
     return {
         "exists": True,
-        "footnotes": footnote_count,
-        "manual_superscript": 0,
+        "notes": 0,
+        "superscript": 0,
+        "subscript": 0,
         "native_bullets": native_bullets,
+        "hyphen_items": hyphen_items,
         "sources_section": True,
         "fact_paragraphs": fact_count,
     }
