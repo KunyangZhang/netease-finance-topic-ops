@@ -87,6 +87,15 @@ CREATE TABLE IF NOT EXISTS topics (
 CREATE INDEX IF NOT EXISTS idx_topics_fingerprint ON topics(fingerprint);
 CREATE INDEX IF NOT EXISTS idx_topics_company ON topics(company);
 CREATE INDEX IF NOT EXISTS idx_topics_status ON topics(status);
+CREATE TABLE IF NOT EXISTS topic_editorial (
+  topic_id TEXT PRIMARY KEY REFERENCES topics(topic_id) ON DELETE CASCADE,
+  core_question TEXT,
+  thesis TEXT,
+  main_number TEXT,
+  news_trigger_json TEXT NOT NULL DEFAULT '[]',
+  outline_json TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sources (
   source_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -639,6 +648,18 @@ def ingest(args: argparse.Namespace) -> None:
                   score_traffic=excluded.score_traffic,score_extension=excluded.score_extension,score_evidence=excluded.score_evidence,
                   score_total=excluded.score_total,sections_json=excluded.sections_json,updated_at=excluded.updated_at
             """, vals)
+            conn.execute(
+                """INSERT INTO topic_editorial(topic_id,core_question,thesis,main_number,news_trigger_json,outline_json,updated_at)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(topic_id) DO UPDATE SET core_question=excluded.core_question,thesis=excluded.thesis,
+                     main_number=excluded.main_number,news_trigger_json=excluded.news_trigger_json,
+                     outline_json=excluded.outline_json,updated_at=excluded.updated_at""",
+                (
+                    topic["topic_id"], topic.get("core_question"), topic.get("thesis"), topic.get("main_number"),
+                    json.dumps(topic.get("news_trigger", []), ensure_ascii=False),
+                    json.dumps(topic.get("outline", []), ensure_ascii=False), stamp,
+                ),
+            )
             if not old or old["status"] != status:
                 conn.execute("INSERT INTO decisions(topic_id,old_status,new_status,reason,actor,decided_at) VALUES(?,?,?,?,?,?)",
                              (topic["topic_id"], old["status"] if old else None, status, topic.get("rejection_reason") or topic.get("dedupe_conclusion"), args.actor, stamp))
@@ -674,7 +695,11 @@ def ingest(args: argparse.Namespace) -> None:
 
 def export_ledger(args: argparse.Namespace) -> None:
     conn = connect(Path(args.db))
-    topic_rows = [dict(r) for r in conn.execute("SELECT * FROM topics ORDER BY discovered_date DESC, score_total DESC, topic_id")]
+    topic_rows = [dict(r) for r in conn.execute(
+        """SELECT t.*,e.core_question,e.thesis,e.main_number,e.news_trigger_json,e.outline_json
+           FROM topics t LEFT JOIN topic_editorial e ON e.topic_id=t.topic_id
+           ORDER BY t.discovered_date DESC,t.score_total DESC,t.topic_id"""
+    )]
     source_rows = [dict(r) for r in conn.execute("""
         SELECT ts.topic_id,s.* FROM topic_sources ts JOIN sources s ON s.source_id=ts.source_id
         ORDER BY ts.topic_id,s.grade,s.source_id

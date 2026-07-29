@@ -9,7 +9,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 ## 启动前
 
-1. 读取 `references/editorial-rules.md`、`references/topic-selection-guidance.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。
+1. 读取 `references/editorial-rules.md`、`references/topic-selection-guidance.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。形成高潜候选后、开始立项判断或撰写选题底稿前，必须完整读取 `references/editorial-working-prompt.md`，并将其作为选题 Word 的编辑工作提示词。
 2. 涉及字段、状态或查重时，再读取 `references/ledger-schema.md`。
 3. 先确认 Web Search 可用，并用它检索 `references/channel-priority.md` 中的指定站点，优先覆盖界面、澎湃新闻、金错刀、虎嗅、36氪、巨潮资讯网、同花顺、天眼查、裁判文书网、黑猫投诉、小红书和微博。Web Search 是检索手段，不等于信源等级；等级按实际落地页判定。内嵌资讯子 Skill 是补充渠道，不得作为开始搜索的前置条件，也不得替代指定主渠道和官方原文核验。
 4. 需要调用内嵌子 Skill 时，再使用工作区依赖加载器取得 Python、Node.js 和可用的 `@oai/artifact-tool` 路径，并用加载器返回的 Python 执行 `scripts/ensure_ready.py --node-executable <node路径>`；取得工作区 `node_modules` 时追加 `--artifact-node-modules <node_modules路径>`。某个子 Skill 不可用时记录 `unavailable`，继续使用 Web Search、官方网站和其他可用渠道；不得把未执行的渠道写成已完成。
@@ -51,7 +51,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 ### 4. 拆解选题
 
-把候选整理为：`公司 + 最新事件 + 关键数字 + 核心矛盾`。严格使用 `references/topic-selection-guidance.md` 的过题共性、热度题、失败题和提纲结构。每题提炼2-3个互不重复的矛盾点，优先选择知名或行业代表性企业、近三日强事件、绝对或相对金额显著且能上升至政策或行业借鉴的题材。不得广告化，也不得为了负面而硬黑。
+把候选整理为：`公司 + 最新事件 + 最强数字 + 唯一核心问题 + 统摄判断`。严格使用 `references/editorial-working-prompt.md` 完成立项预审、材料分层、最强数字排序和口径核验，再按“结果、原因、检验”组织2至3个递进矛盾。`references/topic-selection-guidance.md` 继续约束过题共性、热度题和失败题。不得并列堆放互不相关的方向，不得广告化，也不得为了负面而硬黑。
 
 ### 5. 评分与否决
 
@@ -105,7 +105,7 @@ python scripts/build_workbook_fallback.py --input ledger-export.json --output �
 python scripts/generate_report.py --input normalized.json --output 每日财经选题.docx
 ```
 
-Word必须包含日期、完成状态、实际成功选题、第一至第三部分、编号分论点和末尾“信息来源”。即使搜索资料不足100条、成功选题不足4条或没有成功选题，也必须生成Word并写明实际结果与未达标原因。每个事实段统一写成`短结论：对应数据`，短结论控制在2至10个汉字，必须准确概括同段数据，结论与数据一一对应。事实段不使用项目符号，不得用短横线或手工字符模拟项目符号；正文禁止出现半角短横线、中文破折号和短破折号。不得添加封面、目录、表格、图片或彩色装饰。正文不使用脚注、尾注、上标编号或手工上标字符；所有被实际选题引用的来源去重后集中列在文档末尾。
+Word严格执行 `references/editorial-working-prompt.md`：使用“月.日选题”日期行、24至40字的结论式标题、2至3段新闻触发、2至3个按“结果、原因、检验”递进的核心矛盾、必要的行业延伸和可执行提纲。每个事实段统一写成`短结论：对应数据`，需要列举时使用Word原生圆点项目符号，不手打短横线。关键金额、比例、时间和判断使用Word原生脚注，文末另列去重后的“主要信源”。不得添加封面、目录、表格包装、图片或彩色装饰。即使搜索资料不足100条、成功选题不足4条或没有成功选题，也必须生成Word并写明实际结果与未达标原因。
 
 ### 9. 验证与交付
 
@@ -113,7 +113,7 @@ Word必须包含日期、完成状态、实际成功选题、第一至第三部�
 python scripts/validate_outputs.py --db topic-ledger.sqlite --xlsx 每日选题台账.xlsx --docx 每日财经选题.docx
 ```
 
-必须检查：SQLite记录与关系完整性、按来源时间窗口去重的资料数、Web Search或腾讯新闻CLI覆盖、候选补证后的S级来源门槛、Excel四张工作表及公式错误、DOCX在任何结果下均存在、DOCX不含脚注或上标引用、末尾存在“信息来源”、每个事实段符合`短结论：对应数据`、正文不含半角短横线、中文破折号或短破折号。遵从用户要求，不进行图片渲染检查。
+必须检查：SQLite记录与关系完整性、按来源时间窗口去重的资料数、Web Search或腾讯新闻CLI覆盖、候选补证后的S级来源门槛、Excel四张工作表及公式错误、DOCX在任何结果下均存在、正文关键事实使用原生脚注而非手打编号、列举使用原生项目符号、文末存在“主要信源”、每个事实段符合`短结论：对应数据`，并完成 `references/editorial-working-prompt.md` 的静默自检。遵从用户要求，不进行图片渲染检查。
 
 交付时报告：搜索截止时间、各来源窗口、去重资料总数、Web Search与腾讯新闻CLI资料数、候选补证S级资料数、覆盖渠道、最终题数、淘汰与重复数量、未核验项、SQLite/Excel/Word路径及验证结果。不得把未执行的搜索或验证写成已完成。
 

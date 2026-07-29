@@ -29,7 +29,7 @@
 ## 产品运行时，不是用户API Key
 
 - `@oai/artifact-tool`：由Codex Desktop工作区依赖加载器提供，是Excel首选生成引擎。加载器不可用时使用包内 `openpyxl` 回退生成器；不得从未知npm源安装同名替代品。
-- `python-docx`：用于生成Word正文和末尾集中信息来源。
+- `python-docx`：用于生成Word正文、原生脚注和文末主要信源。
 - SQLite：Python标准库自带，无单独密钥。
 
 ## 安全规则

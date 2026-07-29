@@ -13,7 +13,6 @@ from xml.etree import ElementTree as ET
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REQUIRED_SHEETS = {"每日选题", "信息来源", "历史去重库", "配置与词表"}
-BANNED_BODY_MARKS = ("-", "—", "–")
 
 
 def validate_db(path: Path) -> dict:
@@ -116,46 +115,64 @@ def validate_docx(path: Path) -> dict:
         raise ValueError("DOCX was not generated")
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
-        if "word/footnotes.xml" in names or "word/endnotes.xml" in names:
-            raise ValueError("DOCX must not contain footnotes or endnotes")
+        if "word/endnotes.xml" in names:
+            raise ValueError("DOCX must not contain endnotes")
         document = ET.fromstring(archive.read("word/document.xml"))
-        if document.findall(f".//{{{W}}}footnoteReference") or document.findall(f".//{{{W}}}endnoteReference"):
-            raise ValueError("DOCX body contains note references")
+        footnote_references = document.findall(f".//{{{W}}}footnoteReference")
+        if document.findall(f".//{{{W}}}endnoteReference"):
+            raise ValueError("DOCX body contains endnote references")
+        if footnote_references and "word/footnotes.xml" not in names:
+            raise ValueError("DOCX contains footnote references without footnotes.xml")
+        footnote_count = 0
+        if "word/footnotes.xml" in names:
+            footnotes = ET.fromstring(archive.read("word/footnotes.xml"))
+            footnote_count = sum(
+                1 for item in footnotes.findall(f"{{{W}}}footnote")
+                if int(item.attrib.get(f"{{{W}}}id", "0")) > 0
+            )
+            if footnote_count != len(footnote_references):
+                raise ValueError(
+                    f"DOCX footnote mismatch: references={len(footnote_references)}, notes={footnote_count}"
+                )
         superscript = [
             item for item in document.findall(f".//{{{W}}}vertAlign")
             if item.attrib.get(f"{{{W}}}val") == "superscript"
         ]
         if superscript:
-            raise ValueError("DOCX body contains superscript runs")
+            raise ValueError("DOCX body contains manually superscripted runs")
         paragraphs = ["".join(paragraph.itertext()).strip() for paragraph in document.findall(f".//{{{W}}}p")]
-        if "信息来源" not in paragraphs:
-            raise ValueError("DOCX has no final information sources section")
-        source_index = len(paragraphs) - 1 - paragraphs[::-1].index("信息来源")
+        source_heading = "主要信源" if "主要信源" in paragraphs else "信息来源"
+        if source_heading not in paragraphs:
+            raise ValueError("DOCX has no final major sources section")
+        source_index = len(paragraphs) - 1 - paragraphs[::-1].index(source_heading)
         if source_index >= len(paragraphs) - 1:
-            raise ValueError("DOCX information sources section has no content")
+            raise ValueError("DOCX major sources section has no content")
         document_text = "".join(paragraphs)
         if "完成状态：" not in document_text or "实际结果：" not in document_text:
             raise ValueError("DOCX does not report completion status and actual result")
         fact_count = 0
+        native_bullets = 0
         for paragraph in document.findall(f".//{{{W}}}p"):
             ppr = paragraph.find(f"{{{W}}}pPr")
-            indent = ppr.find(f"{{{W}}}ind") if ppr is not None else None
-            if indent is None or indent.attrib.get(f"{{{W}}}left") != "480":
+            style = ppr.find(f"{{{W}}}pStyle") if ppr is not None else None
+            if style is None or style.attrib.get(f"{{{W}}}val") != "ListBullet":
                 continue
-            fact_count += 1
+            native_bullets += 1
             text = "".join(paragraph.itertext()).strip()
             conclusion, separator, data = text.partition("：")
-            if separator != "：" or not 2 <= len(conclusion) <= 10 or not data.strip():
-                raise ValueError(f"invalid fact paragraph format: {text}")
-            if not all("\u3400" <= char <= "\u9fff" for char in conclusion):
-                raise ValueError(f"invalid fact conclusion: {conclusion}")
-            banned = [mark for mark in BANNED_BODY_MARKS if mark in text]
-            if banned:
-                raise ValueError(f"fact paragraph contains banned punctuation: {''.join(banned)}")
+            if separator == "：":
+                fact_count += 1
+                if not 2 <= len(conclusion) <= 10 or not data.strip():
+                    raise ValueError(f"invalid fact paragraph format: {text}")
+                if not all("\u3400" <= char <= "\u9fff" for char in conclusion):
+                    raise ValueError(f"invalid fact conclusion: {conclusion}")
+        if fact_count and footnote_count == 0:
+            raise ValueError("DOCX fact paragraphs have no native footnotes")
     return {
         "exists": True,
-        "notes": 0,
-        "superscript": 0,
+        "footnotes": footnote_count,
+        "manual_superscript": 0,
+        "native_bullets": native_bullets,
         "sources_section": True,
         "fact_paragraphs": fact_count,
     }
