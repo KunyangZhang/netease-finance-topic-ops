@@ -131,7 +131,7 @@ if (dedupeRows.length) {
 
 const configHeaders = ["类别", "值", "说明", "权重/上限"];
 const configRows = [
-  ["行业", "食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售", "允许的主要行业", ""],
+  ["行业", "食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售、汽车、科技", "允许的主要行业", ""],
   ["状态", "candidate / needs_verification / shortlisted / submitted / approved / published / rejected / duplicate / expired", "选题状态机", ""],
   ["来源等级", "S / A / B / C / D", "S为原始官方，D为社交线索", ""],
   ["评分", "时效", "新闻发生与发现时效", 20], ["评分", "企业主体", "龙头、独角兽及重点主体", 15], ["评分", "事件强度", "关键动作和数字", 15],

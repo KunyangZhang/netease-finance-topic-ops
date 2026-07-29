@@ -7,7 +7,7 @@
 | 能力 | 配置名称 | 是否为环境变量 | 获取地址 | 配置方式 | 缺失影响 |
 |---|---|---:|---|---|---|
 | 腾讯新闻 | Tencent News API Key | 否，由CLI安全存储 | https://news.qq.com/exchange?scene=appkey | `tencent-news-cli apikey-set YOUR_KEY`，再以 `tencent-news-cli apikey-get` 验证 | `tencent-news`不可用；其余渠道可继续 |
-| DeepSeek语义审核 | `DEEPSEEK_API_KEY` | 是，仅进程环境或安全交互输入 | https://platform.deepseek.com/ | 设置进程环境变量，或运行 `scripts/review_with_deepseek.py --prompt-api-key` 后交互输入 | 改用并行子agent审核，抓取不受影响 |
+| DeepSeek语义审核 | `DEEPSEEK_API_KEY` | 是 | https://platform.deepseek.com/ | 优先设置进程环境变量；需本机持久化时，将仅含`export DEEPSEEK_API_KEY=...`的文件保存到用户配置目录并设为`600`，再运行`scripts/run_deepseek_review.sh`；也可用`--prompt-api-key`隐藏输入 | 改用并行子agent审核，抓取不受影响 |
 
 ## 账号授权，不是API Key
 
@@ -38,4 +38,4 @@
 - 不在命令输出、日志、JSON、Excel、Word或截图中打印密钥。
 - 腾讯新闻Key只通过官方CLI的 `apikey-set` 写入；不要把它转存到 `.env`。
 - 密钥泄露时立即到签发方撤销并重建。
-- DeepSeek密钥不得出现在命令参数、JSON审计、网页或Git中；脚本仅从进程环境或隐藏交互输入读取。
+- DeepSeek密钥不得出现在命令参数、JSON审计、网页或Git中。本机持久化文件固定放在`${XDG_CONFIG_HOME:-$HOME/.config}/netease-finance-topic-ops/deepseek.env`或由`DEEPSEEK_ENV_FILE`指定的仓库外路径，权限必须为`600`；包装器加载后，Python审核器仍只从进程环境读取。

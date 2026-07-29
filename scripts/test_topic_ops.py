@@ -10,6 +10,14 @@ import topic_ops
 
 
 class GateTests(unittest.TestCase):
+    def test_s_grade_aggregator_item_counts_its_direct_source_url(self) -> None:
+        item = {
+            "source_channel": "36氪",
+            "source_url": "https://static.sse.com.cn/disclosure/notice.pdf",
+            "grade": "S",
+        }
+        self.assertEqual(topic_ops.material_source_name(item), "上海证券交易所")
+
     def test_original_pool_does_not_require_s_grade_materials(self) -> None:
         sources = ["界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀"]
         raw_materials = []

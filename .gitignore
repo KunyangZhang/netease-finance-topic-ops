@@ -1,2 +1,6 @@
 __pycache__/
 *.py[cod]
+
+# Generated review and delivery artifacts stay local.
+outputs/*/source-expansion/deepseek-*
+outputs/*/source-expansion/delivery/

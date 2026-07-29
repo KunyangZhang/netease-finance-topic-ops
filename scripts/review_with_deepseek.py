@@ -24,10 +24,10 @@ ALLOWED_DECISIONS = {"include", "exclude"}
 ALLOWED_GRADES = {"S", "A", "B", "C", "D", None, ""}
 SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定资料的标题、摘要、作者、来源和落地页信息，进行语义判断。禁止使用关键词命中、词典、正则或标题规则决定纳入与排除，也不要追求固定纳入比例。
 
-纳入：食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售产业中，与企业经营、产品、渠道、价格、供应链、监管、诉讼、投融资、财务、品牌或消费者问题有关的资料。医药科研和健康内容只有在能形成企业、产品、监管或商业化选题时纳入。
-排除：纯宏观、证券行情、房地产、泛科技、旅游、个人健康科普、娱乐。排除项仍必须输出并说明具体语义原因。
+纳入：食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售、汽车和科技产业中，与企业经营、产品、渠道、价格、供应链、监管、诉讼、投融资、财务、品牌或消费者问题有关的资料。医药科研和健康内容只有在能形成企业、产品、监管或商业化选题时纳入。汽车和科技是正式选题范围，不得因行业名称直接排除。
+排除：纯宏观、证券行情、房地产、旅游、个人健康科普、娱乐。排除项仍必须输出并说明具体语义原因。
 医药补充：OTC药品、家用消费类医疗器械属于纳入范围，仅纯粹医学科研、个人健康科普排除。
-泛科技排除补充：如果科技内容作为消费品企业供应链、渠道、品牌营销的业务载体，则不属于泛科技排除项。
+科技补充：AI、消费电子、企业服务、制造科技等内容，只要能形成企业经营、产品、监管、商业化、供应链或行业格局选题即可纳入；仅有技术原理且没有企业或商业事件的内容排除。
 公司日常经营层面，类似高管变动等重大影响的也应纳入。
 
 信源等级：S为原始法定或直接责任主体，包括公告、财报、监管文件、政府公报、裁判文书和公司正式声明；A为界面、澎湃等权威媒体的原创采写或可追溯专业数据；B为虎嗅、36氪、金错刀等商业科技媒体原创或可信研究；C为聚合、转载、评论、营销稿和摘要；D为投诉、社交帖子、热搜、论坛及匿名爆料。必须按具体页面和实际原始出处评级，不能仅按平台名评级。
@@ -270,7 +270,11 @@ def execute_review(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     checkpoint_path = Path(args.checkpoint) if args.checkpoint else Path(f"{args.output}.checkpoint.json")
     items_by_id = {str(item["result_id"]): item for item in items}
-    resume_paths = [] if args.no_resume else [checkpoint_path, Path(args.output)]
+    resume_paths = [] if args.no_resume else [
+        checkpoint_path,
+        Path(args.output),
+        *(Path(path) for path in getattr(args, "resume_from", []) or []),
+    ]
     completed, loaded_from = load_completed_reviews(resume_paths, items_by_id)
     started_at = now_iso()
     wall_started = time.perf_counter()
@@ -342,13 +346,17 @@ def main() -> None:
     parser.add_argument("--base-url", default="https://api.deepseek.com")
     parser.add_argument("--model", default="deepseek-v4-flash")
     parser.add_argument("--batch-size", type=int, default=15)
-    parser.add_argument("--concurrency", type=int, default=40)
+    parser.add_argument("--concurrency", type=int, default=200)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--retries", type=int, default=3)
     parser.add_argument("--max-tokens", type=int, default=6000)
     parser.add_argument("--prompt-api-key", action="store_true")
     parser.add_argument("--checkpoint", help="successful-batch checkpoint; defaults to OUTPUT.checkpoint.json")
+    parser.add_argument(
+        "--resume-from", action="append", default=[],
+        help="additional prior review JSON to reuse by matching result_id; may be repeated",
+    )
     parser.add_argument("--no-resume", action="store_true", help="ignore an existing checkpoint and output")
     parser.add_argument("--repair-batch-size", type=int, default=5)
     parser.add_argument("--repair-rounds", type=int, default=3)
@@ -371,7 +379,11 @@ def main() -> None:
     api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
     checkpoint_path = Path(args.checkpoint) if args.checkpoint else Path(f"{args.output}.checkpoint.json")
     existing, _ = load_completed_reviews(
-        [] if args.no_resume else [checkpoint_path, Path(args.output)],
+        [] if args.no_resume else [
+            checkpoint_path,
+            Path(args.output),
+            *(Path(path) for path in args.resume_from),
+        ],
         {str(item["result_id"]): item for item in items},
     )
     if len(existing) < len(items):

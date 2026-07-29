@@ -232,6 +232,20 @@ def normalize_url(value: Any) -> str:
 
 
 def material_source_name(item: dict[str, Any]) -> str:
+    source_url = str(item.get("source_url") or "").strip()
+    if str(item.get("grade") or "").upper() == "S" and source_url:
+        source_host = urlsplit(source_url).netloc.lower()
+        direct_domains = {
+            "cninfo.com.cn": "巨潮资讯网",
+            "sse.com.cn": "上海证券交易所",
+            "szse.cn": "深圳证券交易所",
+            "samr.gov.cn": "国家市场监督管理总局",
+            "mofcom.gov.cn": "商务部",
+            "hkexnews.hk": "香港交易所",
+        }
+        for domain, name in direct_domains.items():
+            if source_host == domain or source_host.endswith(f".{domain}"):
+                return name
     explicit = str(item.get("source_channel") or "").strip()
     aliases = {
         "界面": "界面新闻", "界面新闻": "界面新闻",
@@ -241,6 +255,9 @@ def material_source_name(item: dict[str, Any]) -> str:
         "金错刀": "金错刀", "金错刀品类冠军": "金错刀",
         "巨潮资讯": "巨潮资讯网", "巨潮资讯网": "巨潮资讯网",
         "腾讯新闻": "腾讯新闻 CLI", "腾讯新闻 CLI": "腾讯新闻 CLI",
+        "财联社": "财联社", "央视新闻": "央视新闻", "央视财经": "央视财经",
+        "新浪财经": "新浪财经", "证券时报": "证券时报", "证券日报": "证券日报",
+        "第一财经": "第一财经", "每日经济新闻": "每日经济新闻",
     }
     if explicit in aliases:
         return aliases[explicit]

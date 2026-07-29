@@ -9,7 +9,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 ## 启动前
 
-1. 读取 `references/editorial-rules.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。
+1. 读取 `references/editorial-rules.md`、`references/topic-selection-guidance.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。
 2. 涉及字段、状态或查重时，再读取 `references/ledger-schema.md`。
 3. 先确认 Web Search 可用，并用它检索 `references/channel-priority.md` 中的指定站点，优先覆盖界面、澎湃新闻、金错刀、虎嗅、36氪、巨潮资讯网、同花顺、天眼查、裁判文书网、黑猫投诉、小红书和微博。Web Search 是检索手段，不等于信源等级；等级按实际落地页判定。内嵌资讯子 Skill 是补充渠道，不得作为开始搜索的前置条件，也不得替代指定主渠道和官方原文核验。
 4. 需要调用内嵌子 Skill 时，再使用工作区依赖加载器取得 Python、Node.js 和可用的 `@oai/artifact-tool` 路径，并用加载器返回的 Python 执行 `scripts/ensure_ready.py --node-executable <node路径>`；取得工作区 `node_modules` 时追加 `--artifact-node-modules <node_modules路径>`。某个子 Skill 不可用时记录 `unavailable`，继续使用 Web Search、官方网站和其他可用渠道；不得把未执行的渠道写成已完成。
@@ -22,7 +22,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 ### 1. 建立搜索窗口
 
 - 以上海时区搜索日为基准，界面新闻只采集搜索日当天及前1个自然日，共2个自然日；其他来源采集搜索日当天及此前2个自然日，共3个自然日。缺失发布时间、早于对应来源窗口或晚于搜索日的资料不计入搜索门槛，也不能作为最终选题信源。
-- 聚焦食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售。
+- 聚焦食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售、汽车和科技；汽车与科技均为正式选题范围，不得视为补位题。
 - 优先龙头、独角兽、国内企业及外企中国业务。
 - 先列公司池和事件词，再按渠道优先级搜索；不得只搜宽泛的“财经新闻”。
 
@@ -34,7 +34,7 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 
 采集阶段禁止用行业关键词或标题规则删除资料。界面新闻持续分页到发布时间早于两天窗口，其他来源持续分页到早于三天窗口，把对应窗口内能取得标题、摘要、正文片段、作者、实际来源和URL的结果全部写入 `raw_materials`。澎湃同时抓财经频道、快讯时间线和精选频道；虎嗅至少抓商业消费、金融财经、医疗、健康频道，并保留接口返回的 `is_original` 与来源标签；36氪同时抓最新、推荐、创投、财经、汽车、AI、科技、项目推荐、专精特新、创新、企服、消费、城市、职场、企业号、红人、其他17个资讯频道及快讯；腾讯新闻除CLI主题检索外还抓财经频道公开信息流和热问频道公开榜单。关键词只用于扩展查询、公司名归一化和查重，不能决定资料是否入池。每个来源记录时间窗口、抓取批次、是否越过时间边界、最早抓取时间和覆盖完整性；算法流、榜单或其他无法证明全量覆盖的检索型来源必须标为 `limited`。
 
-原始池去重后，优先使用配置好的 DeepSeek Flash 批量并发语义审核；运行 `scripts/review_with_deepseek.py`，通过环境变量或安全交互输入提供 `DEEPSEEK_API_KEY`，不得把密钥写入命令参数、仓库、产物或日志。未配置该API时，才按 `result_id` 稳定排序并拆成互不重叠的批次，启动多个语义筛选子agent并行审核。两种方式均须遵守 `references/semantic-screening.md`，每个审核任务只接收原始资料，不接收关键词命中、主agent预判或其他分片结论。审核器逐条判断是否属于目标消费行业、标记实际来源、渠道类别、S至D等级和理由。主agent不得预筛或直接改写审阅结论；发现漏审或字段错误时只重试对应批次。
+原始池去重后，优先使用配置好的 DeepSeek Flash 批量并发语义审核；运行 `scripts/run_deepseek_review.sh`，由包装器从进程环境或本机配置目录加载 `DEEPSEEK_API_KEY` 后调用 `scripts/review_with_deepseek.py`。不得把密钥写入命令参数、仓库、产物或日志。未配置该API时，才按 `result_id` 稳定排序并拆成互不重叠的批次，启动多个语义筛选子agent并行审核。两种方式均须遵守 `references/semantic-screening.md`，每个审核任务只接收原始资料，不接收关键词命中、主agent预判或其他分片结论。审核器逐条判断是否属于目标消费行业、标记实际来源、渠道类别、S至D等级和理由。主agent不得预筛或直接改写审阅结论；发现漏审或字段错误时只重试对应批次。
 
 这5个子 Skill 的可迁移源码位于 `assets/bundled-skills/`。正常运行时调用安装到 Codex skills 目录中的同名 Skill；缺失时可按部署说明补齐，但不得因此停止 Web Search 和官方源搜索。
 
@@ -46,17 +46,18 @@ description: 自动完成网易财经消费行业每日选题运营，包括使�
 - 高潜候选全部完成定向补证后，候选证据池按规范化URL去重的S级资料必须至少20条。该门槛在候选形成后、最终提交前检查，不要求原始新闻池预先具备20条S级资料，也不把补证资料计入原始新闻池100条门槛。
 - 对数字、日期、公司表述和监管结论逐项核验。
 - 保存原文标题、URL、发布时间、抓取时间、关键句及其支持的事实。
+- 按 `references/topic-selection-guidance.md` 将最终候选的网页截图、正文 TXT 和 `metadata.json` 保存到 `evidence/<topic_id>/<source_id>/`；承担核心事实的来源归档失败时保持 `needs_verification`。
 - 黑猫投诉、小红书、微博、热榜和聚合摘要不得作为事实证据，只能形成线索或流量信号；采用其线索时，必须由三天内的 S 级原文或界面、澎湃新闻等权威媒体独立跟进确认。
 
 ### 4. 拆解选题
 
-把候选整理为：`公司 + 最新事件 + 关键数字 + 核心矛盾`。每题提炼2-3个互不重复的矛盾点，优先寻找战略与业绩、增长与盈利、扩张与闭店、提价与需求、品牌定位与渠道现实、国内承压与海外增长等可证实张力。不得广告化，也不得为了负面而硬黑。
+把候选整理为：`公司 + 最新事件 + 关键数字 + 核心矛盾`。严格使用 `references/topic-selection-guidance.md` 的过题共性、热度题、失败题和提纲结构。每题提炼2-3个互不重复的矛盾点，优先选择知名或行业代表性企业、近三日强事件、绝对或相对金额显著且能上升至政策或行业借鉴的题材。不得广告化，也不得为了负面而硬黑。
 
 ### 5. 评分与否决
 
 按100分制评分：时效20、企业主体15、事件强度15、矛盾20、流量10、延展性10、证据10。先执行否决项，再比较总分。
 
-以下任一项直接淘汰：网易财经或网易号外已发完全同题；核心事实无法核实；超过时效且无新增事实；纯广告；硬黑或明显失衡。
+以下任一项直接淘汰：网易财经或网易号外已发完全同题；核心事实无法核实；超过时效且无新增事实；纯广告；硬黑或明显失衡。对仅有短时热搜、没有主流媒体或责任主体跟进、企业认知度和行业代表性均弱、绝对及相对金额均小、没有企业正式回应且无法独立核实的候选，按 `references/topic-selection-guidance.md` 淘汰或保持待核验。
 
 ### 6. 历史查重
 
@@ -80,7 +81,7 @@ python scripts/topic_ops.py ingest --db topic-ledger.sqlite --input candidates.j
 
 ### 8. 生成双台账与Word
 
-先导出统一JSON：
+按 `references/topic-selection-guidance.md` 记录网易财经、APP、PC、微博及APP/WWW分享、回流、跟帖；未取得的字段留空并标记不可用，不得填0。先导出统一JSON：
 
 ```powershell
 python scripts/topic_ops.py export --db topic-ledger.sqlite --output ledger-export.json
