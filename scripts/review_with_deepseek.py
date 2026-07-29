@@ -31,6 +31,7 @@ SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定�
 公司日常经营层面，类似高管变动等重大影响的也应纳入。
 
 信源等级：S为原始法定或直接责任主体，包括公告、财报、监管文件、政府公报、裁判文书和公司正式声明；A为界面、澎湃等权威媒体的原创采写或可追溯专业数据；B为虎嗅、36氪、金错刀等商业科技媒体原创或可信研究；C为聚合、转载、评论、营销稿和摘要；D为投诉、社交帖子、热搜、论坛及匿名爆料。必须按具体页面和实际原始出处评级，不能仅按平台名评级。
+虎嗅的is_original和source_label是页面来源元数据，可辅助判断是否原创，但不得单独决定include或exclude，也不得据此自动定级。
 
 只返回一个JSON对象，格式为 {\"reviews\":[...] }。每个输入result_id必须有且只有一条记录，不得增加陌生ID。每条记录包含：result_id、decision、industry、source_channel、channel_category、grade、reason。decision只能为include或exclude。include必须填写industry、实际source_channel、channel_category和S至D等级；exclude的industry和grade可为null，但reason必须具体。不要输出Markdown。"""
 
@@ -137,6 +138,9 @@ class Reviewer:
             "author": item.get("author"),
             "source_channel": item.get("source_channel"),
             "channel": item.get("channel"),
+            "is_original": item.get("is_original"),
+            "source_label": item.get("source_label"),
+            "source_url": item.get("source_url"),
             "url": item.get("url"),
         } for item in batch]
         body = {

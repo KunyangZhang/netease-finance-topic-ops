@@ -64,6 +64,28 @@ def args_for(root: Path, **overrides) -> argparse.Namespace:
 
 
 class ReviewRecoveryTests(unittest.TestCase):
+    def test_source_metadata_is_sent_to_reviewer(self) -> None:
+        material = item("a")
+        material.update({
+            "is_original": True,
+            "source_label": "原创",
+            "source_url": "https://example.com/original",
+        })
+        sent: list[dict] = []
+
+        def fake_post(*_args, **kwargs):
+            sent.extend(json.loads(kwargs["json"]["messages"][1]["content"]))
+            return FakeResponse([included("a")])
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            review.requests, "post", side_effect=fake_post
+        ):
+            reviewer = review.Reviewer(args_for(Path(directory)), "secret")
+            reviewer.request_batch(1, [material])
+        self.assertIs(sent[0]["is_original"], True)
+        self.assertEqual(sent[0]["source_label"], "原创")
+        self.assertEqual(sent[0]["source_url"], "https://example.com/original")
+
     def test_bad_batch_is_automatically_repaired_in_smaller_batches(self) -> None:
         materials = [item("a"), item("b"), item("c")]
         request_sizes: list[int] = []
