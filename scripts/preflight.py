@@ -27,6 +27,7 @@ PYTHON_MODULES = {
     "lxml": "lxml",
     "requests": "requests",
     "bs4": "beautifulsoup4",
+    "openpyxl": "openpyxl",
 }
 
 
@@ -184,8 +185,7 @@ def main() -> None:
         failures.append("tencent-news-cli")
     elif not tencent["api_key_configured"]:
         failures.append("Tencent News API key")
-    if artifact_ok is not True:
-        failures.append("@oai/artifact-tool")
+    # artifact-tool is preferred but openpyxl provides a validated portable fallback.
 
     result["failures"] = failures
     result["ready"] = not failures

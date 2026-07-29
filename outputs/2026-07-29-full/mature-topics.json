@@ -1,0 +1,197 @@
+{
+  "candidate_audit": {
+    "semantic_include_count": 178,
+    "keyword_prefilter_used": false,
+    "high_potential_count": 8,
+    "submitted_count": 4,
+    "official_evidence_count": 20,
+    "official_evidence_deduplication": "normalized_url",
+    "netease_search": {
+      "searched_at": "2026-07-29T17:20:00+08:00",
+      "channels": ["网易财经", "网易号外"],
+      "queries": [
+        "开云集团 上半年 业绩",
+        "LVMH 上半年 营收",
+        "联合利华 上半年 业绩",
+        "可口可乐 二季度 业绩"
+      ],
+      "result": "searched_no_matching_result",
+      "limitation": "公开站点限定查询未返回可核验的网易同题页面，不等同于证明内容不存在"
+    },
+    "wechat_backend": {
+      "result": "not_accessible",
+      "limitation": "未获得公众号后台授权，未执行后台查重"
+    }
+  },
+  "topics": [
+    {
+      "topic_id": "2026-07-29-kering-h1",
+      "discovered_date": "2026-07-29",
+      "event_date": "2026-07-28",
+      "first_reported_at": "2026-07-28T18:00:00+02:00",
+      "industry": "服装与奢侈品",
+      "company": "开云集团",
+      "company_aliases": ["Kering", "Gucci母公司"],
+      "company_type": "法国上市公司",
+      "event_type": "半年度业绩",
+      "latest_event": "开云集团发布2026年上半年业绩，归母净利润降至1.89亿欧元，同时二季度可比收入恢复增长",
+      "key_numbers": "营收72.20亿欧元，归母净利润1.89亿欧元，Gucci收入27.57亿欧元，上半年净关84家直营店",
+      "contradictions": [
+        "集团二季度恢复可比增长，但归母净利润仍同比下降60%",
+        "Gucci二季度降幅收窄，但上半年可比收入仍下降5%",
+        "自由现金流大增包含地产处置和美妆授权一次性贡献"
+      ],
+      "suggested_title": "开云净利降六成又称二季度恢复增长，Gucci修复与关店计划能否同步",
+      "increment": "把利润、Gucci分季度修复、门店收缩和现金流质量放在同一证据链中",
+      "traffic_signal": "开云与Gucci业绩属于奢侈品消费高关注事件",
+      "interview_direction": "奢侈品分析师、欧洲零售渠道与品牌门店运营人士",
+      "wording_risk": "现金流改善需剔除地产处置和美妆授权影响，不把季度修复表述为全面反转",
+      "status": "submitted",
+      "grade": "S",
+      "keywords": ["开云", "Gucci", "净利润", "关店", "自由现金流"],
+      "netease_finance_check": "searched_no_matching_result",
+      "netease_hao_check": "searched_no_matching_result",
+      "wechat_backend_check": "not_accessible",
+      "new_facts": "2026年上半年利润、二季度收入、直营门店和现金流分项",
+      "dedupe_conclusion": "公开查询未发现网易财经或网易号外同题，结论受搜索索引覆盖限制",
+      "scores": {"timeliness": 20, "company": 15, "event": 15, "contradiction": 19, "traffic": 9, "extension": 9, "evidence": 10},
+      "sources": [
+        {"source_id": "k-official-news", "name": "开云集团官网", "type": "official_primary", "grade": "S", "title": "2026 first half results: back to growth, performance improvement and strategy execution on track", "url": "https://www.kering.com/en/news/2026-first-half-results-back-to-growth-performance-improvement-and-strategy-execution-on-track", "published_at": "2026-07-28T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "集团收入、利润、Gucci表现和现金流", "quote": "上半年营收72.20亿欧元，归母净利润1.89亿欧元", "cross_verified": true, "directly_citable": true},
+        {"source_id": "k-press-release", "name": "开云集团投资者关系", "type": "official_primary", "grade": "S", "title": "Kering H1 2026 Press Release", "url": "https://www.kering.com/api/download-file/?path=Kering_H1_26_Press_Release_28_07_26_719df26bd0.pdf", "published_at": "2026-07-28T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "二季度可比收入、利润率和自由现金流", "quote": "二季度可比收入增长2%，上半年经常性营业利润率12.8%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "k-presentation", "name": "开云集团投资者关系", "type": "official_primary", "grade": "S", "title": "Kering H1 2026 Presentation", "url": "https://www.kering.com/api/download-file/?path=Kering_H1_26_Presentation_28_07_26_4e7f17b8e3.pdf", "published_at": "2026-07-28T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "Gucci分季度表现、直营门店和区域表现", "quote": "Gucci上半年可比收入下降5%，直营店较年末净减84家", "cross_verified": true, "directly_citable": true},
+        {"source_id": "k-interim-report", "name": "开云集团投资者关系", "type": "official_primary", "grade": "S", "title": "First Half Report 2026", "url": "https://www.kering.com/api/download-file/?path=02_First_Half_Report_2026_EN_a44c665510.pdf", "published_at": "2026-07-28T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "法定财务报表和同比口径", "quote": "归母净利润由4.74亿欧元降至1.89亿欧元", "cross_verified": true, "directly_citable": true},
+        {"source_id": "k-webcast", "name": "开云集团业绩会", "type": "official_primary", "grade": "S", "title": "Kering 2026 First Half Results Webcast", "url": "https://edge.media-server.com/mmc/p/t2dfq5kc/", "published_at": "2026-07-28T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "管理层对品牌修复和策略执行的说明", "quote": "管理层称二季度表现改善并强调Gucci修复动作", "cross_verified": true, "directly_citable": true},
+        {"source_id": "k-jiemian", "name": "界面新闻", "type": "authoritative_media", "grade": "A", "title": "开云集团上半年归母净利润1.89亿欧元，同比下降60%", "url": "https://www.jiemian.com/article/14841298.html", "published_at": "2026-07-29T09:23:05+08:00", "accessed_at": "2026-07-29T12:00:00+08:00", "supports": "中文快讯交叉验证利润和关店数字", "quote": "上半年净关闭84家门店，全年目标净关闭100家", "cross_verified": true, "directly_citable": true}
+      ],
+      "sections": [
+        {"title": "一、利润下滑与季度修复", "points": [{"label": "1. 总量改善未转化为净利修复", "facts": [{"conclusion": "营收微增", "data": "上半年营收72.20亿欧元，可比口径增长1%"}, {"conclusion": "净利下滑", "data": "归母净利润1.89亿欧元，同比下降60%"}], "source_ids": ["k-official-news", "k-interim-report", "k-jiemian"]}]},
+        {"title": "二、Gucci修复仍在半途", "points": [{"label": "1. 季度降幅收窄但半年仍降", "facts": [{"conclusion": "季度收窄", "data": "Gucci二季度可比收入下降2%，较一季度继续改善"}, {"conclusion": "半年承压", "data": "Gucci上半年收入27.57亿欧元，可比口径下降5%"}], "source_ids": ["k-presentation", "k-press-release"]}]},
+        {"title": "三、收缩门店与现金流质量", "points": [{"label": "1. 关店提效伴随一次性现金贡献", "facts": [{"conclusion": "门店收缩", "data": "上半年直营店净减84家，全年计划净减100家"}, {"conclusion": "现金辨析", "data": "自由现金流26亿欧元，其中约8亿欧元来自地产和美妆授权事项"}], "source_ids": ["k-presentation", "k-press-release", "k-webcast"]}]}
+      ]
+    },
+    {
+      "topic_id": "2026-07-29-lvmh-h1",
+      "discovered_date": "2026-07-29",
+      "event_date": "2026-07-27",
+      "first_reported_at": "2026-07-27T18:00:00+02:00",
+      "industry": "服装与奢侈品",
+      "company": "LVMH",
+      "company_aliases": ["路威酩轩", "LVMH集团"],
+      "company_type": "法国上市公司",
+      "event_type": "半年度业绩",
+      "latest_event": "LVMH发布2026年上半年业绩，营收同比下降3%但有机增长2%",
+      "key_numbers": "营收386.44亿欧元，经常性业务利润86.91亿欧元，净利润56.97亿欧元，门店6217家",
+      "contradictions": ["有机增长转正但汇率和范围变化使报告收入下降3%", "时装皮具收入下降5%而钟表珠宝有机增长9%", "总门店减少但选择性零售仍保持有机增长"],
+      "suggested_title": "LVMH上半年营收386亿欧元，有机增长背后时装皮具仍承压",
+      "increment": "用业务组、区域和门店数据解释总量有机增长与核心板块下滑的差异",
+      "traffic_signal": "LVMH业绩是全球奢侈品需求的重要风向标",
+      "interview_direction": "奢侈品分析师、亚洲零售渠道、品牌经销商",
+      "wording_risk": "区分报告口径与有机口径，不把单季加速写成行业全面复苏",
+      "status": "submitted",
+      "grade": "S",
+      "keywords": ["LVMH", "营收", "时装皮具", "亚洲", "门店"],
+      "netease_finance_check": "searched_no_matching_result",
+      "netease_hao_check": "searched_no_matching_result",
+      "wechat_backend_check": "not_accessible",
+      "new_facts": "2026年上半年业务组、区域收入和门店变化",
+      "dedupe_conclusion": "公开查询未发现网易财经或网易号外同题，结论受搜索索引覆盖限制",
+      "scores": {"timeliness": 20, "company": 15, "event": 15, "contradiction": 18, "traffic": 9, "extension": 9, "evidence": 10},
+      "sources": [
+        {"source_id": "l-publication", "name": "LVMH官网", "type": "official_primary", "grade": "S", "title": "Accelerating growth in the second quarter, solid first half results", "url": "https://www.lvmh.com/en/publications/accelerating-growth-in-the-second-quarter---solid-first-half-results", "published_at": "2026-07-27T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "上半年总营收与业绩概览", "quote": "上半年营收386.44亿欧元", "cross_verified": true, "directly_citable": true},
+        {"source_id": "l-calendar", "name": "LVMH投资者关系", "type": "official_primary", "grade": "S", "title": "2026 First Half Results", "url": "https://www.lvmh.com/en/financial-calendar/2026-first-half-results", "published_at": "2026-07-27T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "正式业绩发布入口和附件索引", "quote": "官方业绩发布页列出报告、演示稿和业绩会", "cross_verified": true, "directly_citable": true},
+        {"source_id": "l-presentation", "name": "LVMH投资者关系", "type": "official_primary", "grade": "S", "title": "LVMH 2026 First Half Results Presentation", "url": "https://lvmh-com.cdn.prismic.io/lvmh-com/68yUok3lubOY0jf__LVMH_2026FirsthalfResults_Presentation.pdf", "published_at": "2026-07-27T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "业务组变化和季度趋势", "quote": "时装皮具上半年有机收入下降1%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "l-interim-report", "name": "LVMH投资者关系", "type": "official_primary", "grade": "S", "title": "LVMH 2026 First Half Financial Report", "url": "https://lvmh-com.cdn.prismic.io/lvmh-com/CmJbUDA5Jzsdufho_LVMH_2026Firsthalffinancialreport.pdf", "published_at": "2026-07-27T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "法定财务数据、区域和门店数量", "quote": "报告收入下降3%，有机增长2%，门店数降至6217家", "cross_verified": true, "directly_citable": true},
+        {"source_id": "l-webcast", "name": "LVMH业绩会", "type": "official_primary", "grade": "S", "title": "LVMH 2026 First Half Results Webcast", "url": "https://edge.media-server.com/mmc/p/uoqs6sg9", "published_at": "2026-07-27T18:00:00+02:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "管理层对季度加速和业务组表现的说明", "quote": "管理层说明二季度增长加速和时装皮具逐步改善", "cross_verified": true, "directly_citable": true},
+        {"source_id": "l-jiemian", "name": "界面新闻", "type": "authoritative_media", "grade": "A", "title": "LVMH 2026上半年实现营收386.44亿欧元", "url": "https://www.jiemian.com/article/14835388.html", "published_at": "2026-07-28T09:36:20+08:00", "accessed_at": "2026-07-29T12:00:00+08:00", "supports": "中文快讯交叉验证主要财务数字", "quote": "经常性业务利润86.91亿欧元，净利润56.97亿欧元", "cross_verified": true, "directly_citable": true}
+      ],
+      "sections": [
+        {"title": "一、有机增长与报告下滑", "points": [{"label": "1. 两套口径呈现不同方向", "facts": [{"conclusion": "营收下滑", "data": "上半年营收386.44亿欧元，报告口径同比下降3%"}, {"conclusion": "有机转正", "data": "剔除汇率和范围变化后有机收入增长2%"}], "source_ids": ["l-publication", "l-interim-report", "l-jiemian"]}]},
+        {"title": "二、核心板块分化", "points": [{"label": "1. 时装皮具仍是主要压力", "facts": [{"conclusion": "皮具承压", "data": "时装皮具收入181.46亿欧元，报告口径下降5%"}, {"conclusion": "珠宝增长", "data": "钟表珠宝收入52.25亿欧元，有机增长9%"}], "source_ids": ["l-presentation", "l-interim-report"]}]},
+        {"title": "三、亚洲权重与网络调整", "points": [{"label": "1. 高亚洲敞口伴随门店收缩", "facts": [{"conclusion": "亚洲权重", "data": "除日本外亚洲占集团收入29%"}, {"conclusion": "门店收缩", "data": "全球门店由2025年末6283家降至2026年六月末6217家"}], "source_ids": ["l-interim-report", "l-webcast", "l-calendar"]}]}
+      ]
+    },
+    {
+      "topic_id": "2026-07-29-cocacola-q2",
+      "discovered_date": "2026-07-29",
+      "event_date": "2026-07-28",
+      "first_reported_at": "2026-07-28T07:00:00-04:00",
+      "industry": "饮料",
+      "company": "可口可乐公司",
+      "company_aliases": ["The Coca Cola Company", "Coca Cola"],
+      "company_type": "美国上市公司",
+      "event_type": "季度业绩",
+      "latest_event": "可口可乐发布2026年二季度业绩，净营收增长7%至134亿美元并上调全年指引",
+      "key_numbers": "净营收134亿美元，全球销量增长5%，价格组合增长2%，报告营业利润率34.9%",
+      "contradictions": ["收入和销量同步增长，但浓缩液销售增速落后销量一个百分点", "利润率扩张同时原材料和营销投入上升", "亚太销量增长8%但价格组合下降9%"],
+      "suggested_title": "可口可乐二季度营收134亿美元，亚太销量增长为何伴随价格组合下降",
+      "increment": "从全球增长拆到亚太价格组合和中国本地创新，避免只写上调指引",
+      "traffic_signal": "可口可乐业绩与中国饮料市场创新具有广泛消费关注",
+      "interview_direction": "饮料渠道商、包装商、亚太消费分析师",
+      "wording_risk": "区分报告指标与非通用会计准则指标，亚太数据不等同于中国单市场数据",
+      "status": "submitted",
+      "grade": "S",
+      "keywords": ["可口可乐", "二季度", "销量", "价格组合", "亚太"],
+      "netease_finance_check": "searched_no_matching_result",
+      "netease_hao_check": "searched_no_matching_result",
+      "wechat_backend_check": "not_accessible",
+      "new_facts": "二季度亚太量价分项和中国雪碧茶创新",
+      "dedupe_conclusion": "公开查询未发现网易财经或网易号外同题，结论受搜索索引覆盖限制",
+      "scores": {"timeliness": 20, "company": 15, "event": 15, "contradiction": 17, "traffic": 9, "extension": 8, "evidence": 10},
+      "sources": [
+        {"source_id": "c-press-page", "name": "可口可乐公司投资者关系", "type": "official_primary", "grade": "S", "title": "Coca Cola Reports Second Quarter 2026 Results and Raises Full Year Guidance", "url": "https://investors.coca-colacompany.com/news-events/press-releases/detail/1168/coca-cola-reports-second-quarter-2026-results-and-raises-full-year-guidance", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "收入、销量、利润率和中国创新", "quote": "净营收增长7%至134亿美元，全球销量增长5%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-release-pdf", "name": "可口可乐公司投资者关系", "type": "official_primary", "grade": "S", "title": "Coca Cola 2026 Q2 Earnings Release Full Release", "url": "https://investors.coca-colacompany.com/_assets/_1d55460c0476067ab8ef34392a48b036/cocacolacompany/db/880/11126/earnings_release/Coca-Cola+2026+Q2+Earnings+Release_Full+Release_7.28.26.pdf", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "业务分区量价和利润数据", "quote": "亚太销量增长8%，价格组合下降9%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-margin", "name": "可口可乐公司投资者关系", "type": "official_primary", "grade": "S", "title": "Q2 2026 Margin Analysis Schedule", "url": "https://investors.coca-colacompany.com/_assets/_1d55460c0476067ab8ef34392a48b036/cocacolacompany/db/880/11126/margin_analysis_schedule/Q2%2726+Margin+Analysis+Schedule.pdf", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "报告与可比营业利润率", "quote": "报告营业利润率34.92%，可比营业利润率35.58%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-gng", "name": "可口可乐公司投资者关系", "type": "official_primary", "grade": "S", "title": "2026 Q2 GAAP and Non GAAP Reconciliation", "url": "https://investors.coca-colacompany.com/_assets/_1d55460c0476067ab8ef34392a48b036/cocacolacompany/db/880/11126/non_gaap_financial_measures/2026+Q2+GNG.pdf", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "有机收入和利润率调节口径", "quote": "有机收入增长6%，价格组合贡献2个百分点", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-call-gng", "name": "可口可乐公司投资者关系", "type": "official_primary", "grade": "S", "title": "Q2 2026 Earnings Call GAAP and Non GAAP Measures", "url": "https://investors.coca-colacompany.com/_assets/_1d55460c0476067ab8ef34392a48b036/cocacolacompany/db/880/11126/non_gaap_financial_measures_for_earnings_conference_call/Q2+2026+Earnings+Call+GNGs.pdf", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "业绩会非通用会计准则口径", "quote": "业绩会材料说明可比指标与报告指标调节关系", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-webcast", "name": "可口可乐公司业绩会", "type": "official_primary", "grade": "S", "title": "Coca Cola Q2 2026 Earnings Call", "url": "https://events.q4inc.com/attendee/862353277", "published_at": "2026-07-28T07:00:00-04:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "管理层业绩说明与全年指引", "quote": "公司在业绩会上说明上调全年指引的依据", "cross_verified": true, "directly_citable": true},
+        {"source_id": "c-jiemian", "name": "界面新闻", "type": "authoritative_media", "grade": "A", "title": "可口可乐公司：中国等市场驱动二季度全球销量增长5%", "url": "https://www.jiemian.com/article/14840073.html", "published_at": "2026-07-28T20:51:05+08:00", "accessed_at": "2026-07-29T12:00:00+08:00", "supports": "中文快讯交叉验证中国与全球销量", "quote": "中国等市场驱动二季度全球销量增长5%", "cross_verified": true, "directly_citable": true}
+      ],
+      "sections": [
+        {"title": "一、量价共同推高收入", "points": [{"label": "1. 销量增长仍是主要支撑", "facts": [{"conclusion": "收入增长", "data": "二季度净营收增长7%至134亿美元"}, {"conclusion": "销量增长", "data": "全球单箱销量增长5%，中国与印度等市场提供支撑"}], "source_ids": ["c-press-page", "c-release-pdf", "c-jiemian"]}]},
+        {"title": "二、利润率扩张仍有成本压力", "points": [{"label": "1. 经营杠杆抵消部分投入", "facts": [{"conclusion": "利润率升", "data": "报告营业利润率由34.1%升至34.9%"}, {"conclusion": "投入增加", "data": "原材料成本和营销投入上升，对利润率形成抵消"}], "source_ids": ["c-margin", "c-gng", "c-call-gng"]}]},
+        {"title": "三、亚太增长的量价错位", "points": [{"label": "1. 高销量伴随负价格组合", "facts": [{"conclusion": "亚太放量", "data": "亚太单箱销量增长8%，为各经营区域最高增幅"}, {"conclusion": "价组下降", "data": "亚太价格组合下降9%，中国本地创新用于扩展消费场景"}], "source_ids": ["c-release-pdf", "c-webcast", "c-press-page"]}]}
+      ]
+    },
+    {
+      "topic_id": "2026-07-29-unilever-h1",
+      "discovered_date": "2026-07-29",
+      "event_date": "2026-07-28",
+      "first_reported_at": "2026-07-28T07:00:00+01:00",
+      "industry": "日化与食品",
+      "company": "联合利华",
+      "company_aliases": ["Unilever"],
+      "company_type": "英国上市公司",
+      "event_type": "半年度业绩",
+      "latest_event": "联合利华发布2026年上半年业绩，基础销售额增长4.8%并维持全年目标",
+      "key_numbers": "营业额256亿欧元，基础销售额增长4.8%，基础营业利润52亿欧元，基础营业利润率20.3%",
+      "contradictions": ["营业额仅增长0.5%而基础销售额增长4.8%", "销量增长加速但全年目标仍维持4%至6%", "利润率改善同时推进食品业务分拆"],
+      "suggested_title": "联合利华上半年基础销售增长4.8%，销量加速为何没有推高全年目标",
+      "increment": "对比营业额与基础销售口径，并追踪生产率计划和食品业务分拆",
+      "traffic_signal": "联合利华覆盖日化和食品多个大众消费品牌",
+      "interview_direction": "快消渠道、日化行业分析师、欧洲消费品投资者",
+      "wording_risk": "基础销售额属于公司调整口径，食品业务分拆进展须以正式文件为准",
+      "status": "submitted",
+      "grade": "S",
+      "keywords": ["联合利华", "基础销售额", "销量", "利润率", "食品分拆"],
+      "netease_finance_check": "searched_no_matching_result",
+      "netease_hao_check": "searched_no_matching_result",
+      "wechat_backend_check": "not_accessible",
+      "new_facts": "2026年上半年量价、利润率、生产率和食品分拆进度",
+      "dedupe_conclusion": "公开查询未发现网易财经或网易号外同题，结论受搜索索引覆盖限制",
+      "scores": {"timeliness": 20, "company": 15, "event": 14, "contradiction": 17, "traffic": 8, "extension": 8, "evidence": 10},
+      "sources": [
+        {"source_id": "u-results", "name": "联合利华投资者关系", "type": "official_primary", "grade": "S", "title": "Results and Events", "url": "https://www.unilever.com/investors/results-events/", "published_at": "2026-07-28T07:00:00+01:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "二季度和上半年业绩正式发布入口", "quote": "联合利华于七月二十八日发布二季度和上半年业绩", "cross_verified": true, "directly_citable": true},
+        {"source_id": "u-latest", "name": "联合利华投资者关系", "type": "official_primary", "grade": "S", "title": "Latest Results", "url": "https://www.unilever.com/investors/results-events/results-events-webcasts/latest-results/", "published_at": "2026-07-28T07:00:00+01:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "最新业绩资料和业绩会回放", "quote": "最新结果页提供二季度和上半年业绩资料与回放", "cross_verified": true, "directly_citable": true},
+        {"source_id": "u-press", "name": "联合利华官网", "type": "official_primary", "grade": "S", "title": "Strong volume growth, full year outlook reconfirmed", "url": "https://www.unilever.com/news/press-and-media/press-releases/2026/strong-volume-growth-full-year-outlook-reconfirmed/", "published_at": "2026-07-28T07:00:00+01:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "销量增长与全年展望", "quote": "全年基础销售额增长目标保持在4%至6%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "u-library", "name": "联合利华投资者关系", "type": "official_primary", "grade": "S", "title": "Results and Events Library", "url": "https://www.unilever.com/investors/results-events/results-events-webcasts/", "published_at": "2026-07-28T07:00:00+01:00", "accessed_at": "2026-07-29T17:00:00+08:00", "supports": "业绩文件归档和历史口径对照", "quote": "资料库集中提供本期业绩文件和历史可比材料", "cross_verified": true, "directly_citable": true},
+        {"source_id": "u-jiemian-main", "name": "界面新闻", "type": "authoritative_media", "grade": "A", "title": "联合利华上半年营收256亿欧元，基础销售额增长4.8%", "url": "https://www.jiemian.com/article/14837402.html", "published_at": "2026-07-28T14:20:56+08:00", "accessed_at": "2026-07-29T12:00:00+08:00", "supports": "中文快讯交叉验证量价、利润和现金流", "quote": "基础销售额增长4.8%，其中销量增长4.2%", "cross_verified": true, "directly_citable": true},
+        {"source_id": "u-jiemian-outlook", "name": "界面新闻", "type": "authoritative_media", "grade": "A", "title": "第二季度销售额超预期，联合利华上调业绩展望", "url": "https://www.jiemian.com/article/14839711.html", "published_at": "2026-07-28T18:16:59+08:00", "accessed_at": "2026-07-29T12:00:00+08:00", "supports": "全年目标和二季度增长加速", "quote": "二季度基础销售额增长5.8%，销量增长5.5%", "cross_verified": true, "directly_citable": true}
+      ],
+      "sections": [
+        {"title": "一、增长主要由销量驱动", "points": [{"label": "1. 基础口径明显快于营业额", "facts": [{"conclusion": "基础增长", "data": "上半年基础销售额增长4.8%，其中销量增长4.2%"}, {"conclusion": "营收微增", "data": "上半年营业额256亿欧元，同比仅增长0.5%"}], "source_ids": ["u-press", "u-results", "u-jiemian-main"]}]},
+        {"title": "二、季度加速但目标未上移", "points": [{"label": "1. 管理层维持全年目标区间", "facts": [{"conclusion": "季度加速", "data": "二季度基础销售额增长5.8%，基础销量增长5.5%"}, {"conclusion": "目标维持", "data": "全年基础销售额增长目标仍为4%至6%"}], "source_ids": ["u-latest", "u-press", "u-jiemian-outlook"]}]},
+        {"title": "三、提效与结构调整并行", "points": [{"label": "1. 利润率改善仍需观察分拆影响", "facts": [{"conclusion": "利润改善", "data": "基础营业利润52亿欧元，基础营业利润率20.3%"}, {"conclusion": "提效完成", "data": "公司称提前完成8亿欧元生产率提升计划并继续推进食品业务分拆"}], "source_ids": ["u-results", "u-library", "u-jiemian-main"]}]}
+      ]
+    }
+  ]
+}

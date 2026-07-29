@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Offline tests for DeepSeek review recovery and checkpoint resume."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import review_with_deepseek as review
+
+
+class FakeResponse:
+    status_code = 200
+    text = ""
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+
+    def json(self) -> dict:
+        return {
+            "choices": [{"message": {"content": json.dumps({"reviews": self.rows})}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+
+
+def item(result_id: str) -> dict:
+    return {"result_id": result_id, "title": f"title {result_id}", "url": f"https://example.com/{result_id}"}
+
+
+def included(result_id: str) -> dict:
+    return {
+        "result_id": result_id,
+        "decision": "include",
+        "industry": "零售",
+        "source_channel": "测试来源",
+        "channel_category": "authoritative_media",
+        "grade": "A",
+        "reason": "资料讨论零售企业经营事件",
+    }
+
+
+def args_for(root: Path, **overrides) -> argparse.Namespace:
+    values = {
+        "output": str(root / "reviews.json"),
+        "audit": str(root / "audit.json"),
+        "checkpoint": str(root / "checkpoint.json"),
+        "no_resume": False,
+        "model": "deepseek-v4-flash",
+        "base_url": "https://api.deepseek.com",
+        "batch_size": 3,
+        "repair_batch_size": 1,
+        "repair_rounds": 2,
+        "concurrency": 1,
+        "retries": 0,
+        "timeout": 10,
+        "max_tokens": 1000,
+    }
+    values.update(overrides)
+    return argparse.Namespace(**values)
+
+
+class ReviewRecoveryTests(unittest.TestCase):
+    def test_bad_batch_is_automatically_repaired_in_smaller_batches(self) -> None:
+        materials = [item("a"), item("b"), item("c")]
+        request_sizes: list[int] = []
+
+        def fake_post(*_args, **kwargs):
+            sent = json.loads(kwargs["json"]["messages"][1]["content"])
+            request_sizes.append(len(sent))
+            if len(sent) > 1:
+                return FakeResponse([included("wrong-id")])
+            return FakeResponse([included(sent[0]["result_id"])])
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(review.requests, "post", side_effect=fake_post):
+            payload, audit = review.execute_review(args_for(Path(directory)), "secret", materials)
+            self.assertEqual([row["result_id"] for row in payload["reviews"]], ["a", "b", "c"])
+            self.assertEqual(request_sizes, [3, 1, 1, 1])
+            self.assertEqual(audit["missing_ids"], [])
+            self.assertEqual(audit["failed_batches"], [])
+            self.assertEqual(len(audit["failure_history"]), 1)
+            checkpoint = json.loads((Path(directory) / "checkpoint.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(checkpoint["reviews"]), 3)
+
+    def test_resume_skips_ids_already_in_checkpoint(self) -> None:
+        materials = [item("a"), item("b"), item("c")]
+        requested_ids: list[str] = []
+
+        def fake_post(*_args, **kwargs):
+            sent = json.loads(kwargs["json"]["messages"][1]["content"])
+            requested_ids.extend(row["result_id"] for row in sent)
+            return FakeResponse([included(row["result_id"]) for row in sent])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            resumed = included("a")
+            resumed.update({"screened_by": "prior-run", "screened_at": "2026-07-29T10:00:00+08:00"})
+            review.atomic_write_json(root / "checkpoint.json", {"reviews": [resumed]})
+            with patch.object(review.requests, "post", side_effect=fake_post):
+                payload, audit = review.execute_review(args_for(root), "secret", materials)
+            self.assertEqual(requested_ids, ["b", "c"])
+            self.assertEqual(audit["resumed_count"], 1)
+            self.assertEqual(len(payload["reviews"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

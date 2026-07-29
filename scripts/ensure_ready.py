@@ -20,7 +20,7 @@ CHILD_SKILLS = [
     "toutiao-news-trends",
     "a-stock-analysis",
 ]
-PYTHON_MODULES = ("docx", "lxml", "requests", "bs4")
+PYTHON_MODULES = ("docx", "lxml", "requests", "bs4", "openpyxl")
 
 
 def source_files(root: Path) -> list[Path]:
@@ -68,7 +68,7 @@ def run(command: list[str], *, cwd: Path | None = None, timeout: int = 600) -> t
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skills-dir", help="Installed Codex skills directory.")
-    parser.add_argument("--artifact-node-modules", required=True, help="Codex workspace node_modules path.")
+    parser.add_argument("--artifact-node-modules", help="Optional Codex workspace node_modules path.")
     parser.add_argument("--node-executable", help="Node.js executable returned by the workspace dependency loader.")
     parser.add_argument("--npm-executable", help="npm executable; defaults to PATH.")
     parser.add_argument("--check-only", action="store_true", help="Do not repair; only run strict preflight.")
@@ -125,9 +125,12 @@ def main() -> None:
         "--strict",
         "--skills-dir",
         str(skills_dir),
-        "--artifact-node-modules",
-        str(Path(args.artifact_node_modules).expanduser().resolve()),
     ]
+    if args.artifact_node_modules:
+        preflight_command.extend([
+            "--artifact-node-modules",
+            str(Path(args.artifact_node_modules).expanduser().resolve()),
+        ])
     if args.node_executable:
         preflight_command.extend(["--node-executable", args.node_executable])
     if args.npm_executable:

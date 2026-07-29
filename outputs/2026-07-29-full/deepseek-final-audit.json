@@ -1,0 +1,36 @@
+{
+  "model": "deepseek-v4-flash",
+  "completed_at": "2026-07-29T12:13:00+08:00",
+  "input_count": 812,
+  "output_count": 812,
+  "include_count": 178,
+  "exclude_count": 634,
+  "missing_ids": [],
+  "unknown_ids": [],
+  "keyword_rules_used": false,
+  "decision_method": "direct_model_semantic_review",
+  "initial_run": {
+    "duration_seconds": 44.607,
+    "output_count": 797,
+    "request_count": 58,
+    "failed_batches": [
+      "batch 2 failed after 4 attempts: ID mismatch: missing=1 unknown=1"
+    ]
+  },
+  "repair_run": {
+    "duration_seconds": 4.344,
+    "output_count": 15,
+    "request_count": 3,
+    "failed_batches": []
+  },
+  "wall_processing_seconds": 48.951,
+  "accounted_prompt_tokens": 139253,
+  "accounted_completion_tokens": 73747,
+  "accounted_cost_usd_cache_miss": 0.040145,
+  "pricing_usd_per_million": {
+    "input_cache_hit": 0.0028,
+    "input_cache_miss": 0.14,
+    "output": 0.28
+  },
+  "cost_note": "Token totals cover successful validated batches. The four successful API responses rejected by local ID validation did not have usage recorded, so provider billing can be slightly higher."
+}

@@ -12,7 +12,7 @@
 4. `toutiao-news-trends`
 5. `a-stock-analysis`
 
-上述5个子 Skill 均位于 `assets/bundled-skills/`，安装脚本会把它们与父 Skill 一起复制到目标电脑的Codex skills目录。`skill-creator`只用于开发和校验本 Skill，不是运行依赖；Word由包内生成器完成，不要求另装文档 Skill；Excel使用Codex Desktop提供的工作区依赖加载器和 `@oai/artifact-tool`，这两项属于产品运行时，不能随ZIP复制。
+上述5个子 Skill 均位于 `assets/bundled-skills/`，安装脚本会把它们与父 Skill 一起复制到目标电脑的Codex skills目录。`skill-creator`只用于开发和校验本 Skill，不是运行依赖；Word由包内生成器完成，不要求另装文档 Skill；Excel优先使用Codex Desktop提供的工作区依赖加载器和 `@oai/artifact-tool`，加载器不可用时使用包内 `openpyxl` 回退生成器。
 
 ## 目标电脑前提
 
@@ -87,7 +87,7 @@ sh scripts/install-portable.sh
 ## 版本与限制
 
 - 公开网页和非正式接口可能改版；预检通过不代表所有站点实时可达。
-- `@oai/artifact-tool` 是Codex产品运行时，不随ZIP分发；离开Codex环境时Excel生成不受支持。
+- `@oai/artifact-tool` 是Codex产品运行时，不随ZIP分发；离开Codex环境时使用包内 `openpyxl` 回退生成器，仍须运行同一输出验证。
 - Word、SQLite、公开源搜索脚本可在满足Python/Node依赖的普通终端中运行。
 - 每次迁移后先用 `assets/sample-candidates.json` 验证未达标时仍能生成Word，再实际跑一次当天搜索验证完整门槛；不能只以文件复制成功作为可用证明。
 - 本便携包不要求 `OPENAI_API_KEY`；Codex能力由目标电脑上的Codex Desktop登录授权提供。

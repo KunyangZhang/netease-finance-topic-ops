@@ -32,6 +32,7 @@ VALID_STATUSES = {
 NAMED_EDITORIAL_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀")
 AUTHORITATIVE_SOURCES = ("界面新闻", "澎湃新闻")
 BUSINESS_SOURCES = ("虎嗅", "36氪", "金错刀")
+REQUIRED_COLLECTION_SOURCES = (*NAMED_EDITORIAL_SOURCES, "腾讯新闻 CLI")
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -239,6 +240,7 @@ def material_source_name(item: dict[str, Any]) -> str:
         "36kr": "36氪", "36氪": "36氪",
         "金错刀": "金错刀", "金错刀品类冠军": "金错刀",
         "巨潮资讯": "巨潮资讯网", "巨潮资讯网": "巨潮资讯网",
+        "腾讯新闻": "腾讯新闻 CLI", "腾讯新闻 CLI": "腾讯新闻 CLI",
     }
     if explicit in aliases:
         return aliases[explicit]
@@ -337,17 +339,20 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     business_count = sum(named_counts[name] for name in BUSINESS_SOURCES)
     named_editorial_count = authoritative_count + business_count
     attempted_sources = {
-        material_source_name({"source_channel": log.get("source_channel"), "channel": log.get("channel")})
+        material_source_name({
+            "source_channel": log.get("source_channel") or log.get("source"),
+            "channel": log.get("channel"),
+        })
         for log in payload.get("searches", [])
     }
-    missing_attempts = [name for name in NAMED_EDITORIAL_SOURCES if name not in attempted_sources]
+    missing_attempts = [name for name in REQUIRED_COLLECTION_SOURCES if name not in attempted_sources]
     largest_source = max(source_counts.items(), key=lambda pair: pair[1], default=("", 0))
     failures = []
     unreviewed_count = len(raw_by_id) - len(reviews_by_id)
     if len(raw_unique) < 100:
         failures.append(f"三天内原始去重资料不足100条：{len(raw_unique)}条")
     if unreviewed_count:
-        failures.append(f"子agent尚未逐条审阅全部原始资料：缺{unreviewed_count}条")
+        failures.append(f"审核器尚未逐条审阅全部原始资料：缺{unreviewed_count}条")
     if duplicate_review_ids:
         failures.append(f"存在重复审阅记录：{len(duplicate_review_ids)}条")
     if orphan_review_ids:
@@ -355,11 +360,9 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     if invalid_review_ids:
         failures.append(f"存在字段不完整的审阅记录：{len(set(invalid_review_ids))}条")
     if len(unique) < 100:
-        failures.append(f"子agent语义筛选后的合格资料不足100条：{len(unique)}条")
+        failures.append(f"语义审核后的合格资料不足100条：{len(unique)}条")
     if not (has_web_search or has_tencent_news):
         failures.append("未记录Web Search或腾讯新闻CLI资料")
-    if s_count < 20:
-        failures.append(f"S级资料不足20条：{s_count}条")
     if missing_attempts:
         failures.append(f"未逐站搜索：{', '.join(missing_attempts)}")
     if authoritative_count < 15:
@@ -442,6 +445,33 @@ def source_gate(sources: list[dict[str, Any]], search_day: date) -> tuple[bool, 
     return True, ""
 
 
+def candidate_evidence_gate(topics: list[dict[str, Any]], search_day: date) -> dict[str, Any]:
+    s_sources: dict[str, dict[str, Any]] = {}
+    topic_failures: dict[str, str] = {}
+    for topic in topics:
+        topic_id = str(topic.get("topic_id") or "未命名选题")
+        ok, reason = source_gate(topic.get("sources", []), search_day)
+        if not ok:
+            topic_failures[topic_id] = reason
+        for source in topic.get("sources", []):
+            if str(source.get("grade") or "").upper() != "S" or not source.get("directly_citable"):
+                continue
+            if not in_three_day_window(source.get("published_at"), search_day):
+                continue
+            normalized = normalize_url(source.get("url"))
+            if normalized:
+                s_sources[normalized] = source
+    failures = []
+    if len(s_sources) < 20:
+        failures.append(f"候选补证后的S级资料不足20条：{len(s_sources)}条")
+    return {
+        "ready": not failures,
+        "s_grade_evidence": len(s_sources),
+        "topic_failures": topic_failures,
+        "failures": failures,
+    }
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
@@ -478,14 +508,25 @@ def ingest(args: argparse.Namespace) -> None:
     if search_day is None:
         raise ValueError("run.search_date must be an ISO date")
     gate = search_gate(payload, search_day)
+    evidence_gate = candidate_evidence_gate(topics, search_day)
     conn = connect(Path(args.db))
     stamp = now_iso()
     normalized: list[dict[str, Any]] = []
     with conn:
         for log in payload.get("searches", []):
+            queries = log.get("queries")
+            query = log.get("query") or (" | ".join(map(str, queries)) if isinstance(queries, list) else "")
+            time_window = log.get("time_window")
+            if not time_window and log.get("window_start"):
+                time_window = f"{log.get('window_start')}..{run.get('search_date')}"
             conn.execute(
                 "INSERT INTO search_logs(search_date,channel,query,status,result_count,searched_at,time_window,error_text) VALUES(?,?,?,?,?,?,?,?)",
-                (run.get("search_date"), log.get("channel", "unknown"), log.get("query", ""), log.get("status", "unknown"), log.get("result_count"), log.get("searched_at", stamp), log.get("time_window"), log.get("error")),
+                (
+                    run.get("search_date"), log.get("channel") or log.get("source") or "unknown",
+                    query, log.get("status", "unknown"),
+                    log.get("result_count") if log.get("result_count") is not None else log.get("raw_window_count"),
+                    log.get("searched_at", stamp), time_window, log.get("error"),
+                ),
             )
         conn.execute("DELETE FROM search_materials WHERE search_date=?", (search_day.isoformat(),))
         conn.execute("DELETE FROM material_reviews WHERE search_date=?", (search_day.isoformat(),))
@@ -541,9 +582,9 @@ def ingest(args: argparse.Namespace) -> None:
                 raise ValueError(f"invalid status for {topic['topic_id']}: {status}")
             sources = topic.get("sources", [])
             source_ok, source_reason = source_gate(sources, search_day)
-            if status in FINAL_STATUSES and (not gate["ready"] or not source_ok):
+            if status in FINAL_STATUSES and (not gate["ready"] or not evidence_gate["ready"] or not source_ok):
                 status = "needs_verification"
-                reasons = [*gate["failures"]]
+                reasons = [*gate["failures"], *evidence_gate["failures"]]
                 if not source_ok:
                     reasons.append(source_reason)
                 topic["rejection_reason"] = "；".join(reasons)
@@ -601,10 +642,12 @@ def ingest(args: argparse.Namespace) -> None:
     public_gate = {key: value for key, value in gate.items() if key != "items"}
     out = {
         "run": payload.get("run", {}), "search_gate": public_gate,
+        "evidence_gate": evidence_gate,
         "searches": payload.get("searches", []),
         "raw_materials": payload.get("raw_materials", payload.get("materials", [])),
         "material_reviews": payload.get("material_reviews", []),
         "materials": list(gate["items"].values()), "topics": normalized,
+        "candidate_audit": payload.get("candidate_audit", {}),
     }
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)

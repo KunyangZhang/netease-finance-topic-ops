@@ -29,6 +29,8 @@ MAX_PAGES = 30
 @dataclass
 class SourceResult:
     source: str
+    window_days: int = 3
+    window_start: str | None = None
     status: str = "ok"
     duration_ms: int = 0
     queries: list[str] = field(default_factory=list)
@@ -51,13 +53,13 @@ def fetch(url: str, **kwargs: Any) -> requests.Response:
     return response
 
 
-def window_start(search_day: date) -> date:
-    return search_day - timedelta(days=2)
+def window_start(search_day: date, days: int = 3) -> date:
+    return search_day - timedelta(days=days - 1)
 
 
-def in_window(stamp: datetime, search_day: date) -> bool:
+def in_window(stamp: datetime, search_day: date, days: int = 3) -> bool:
     local = stamp.astimezone(SHANGHAI).date() if stamp.tzinfo else stamp.date()
-    return window_start(search_day) <= local <= search_day
+    return window_start(search_day, days) <= local <= search_day
 
 
 def iso(stamp: datetime) -> str:
@@ -120,7 +122,7 @@ def jiemian_rows(markup: str, category: str, search_day: date) -> tuple[list[dic
         if stamp is None:
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day):
+        if in_window(stamp, search_day, days=2):
             summary_node = row.select_one(".card-list__summary")
             author_node = row.select_one(".news-footer__author")
             items.append({
@@ -150,7 +152,7 @@ def jiemian_newsflash_rows(
         except (TypeError, ValueError, OSError):
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day):
+        if in_window(stamp, search_day, days=2):
             summary_node = row.select_one(".columns-right-center__newsflash-content__summary")
             items.append({
                 "title": link.get_text(" ", strip=True),
@@ -175,7 +177,7 @@ def jiemian_newsflash_api_rows(
         except (TypeError, ValueError, OSError):
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day):
+        if in_window(stamp, search_day, days=2):
             article_id = str(row.get("id") or "")
             items.append({
                 "title": BeautifulSoup(str(row.get("title") or ""), "html.parser").get_text(" ", strip=True),
@@ -203,7 +205,11 @@ def test_jiemian(search_day: date) -> SourceResult:
         "监管通报": ("1330kb", "1330"),
         "财经速览": ("1326kb", "1326"),
     }
-    result = SourceResult(source="界面新闻", queries=[*categories, *newsflash_channels])
+    result = SourceResult(
+        source="界面新闻", window_days=2,
+        window_start=window_start(search_day, 2).isoformat(),
+        queries=[*categories, *newsflash_channels],
+    )
     all_items: list[dict[str, Any]] = []
     oldest: datetime | None = None
     incomplete: list[str] = []
@@ -248,7 +254,7 @@ def test_jiemian(search_day: date) -> SourceResult:
                 break
             page_oldest = min(stamps)
             oldest = min(oldest, page_oldest) if oldest else page_oldest
-            if page_oldest.date() < window_start(search_day):
+            if page_oldest.date() < window_start(search_day, 2):
                 crossed = True
                 crossed_count += 1
                 break
@@ -268,7 +274,7 @@ def test_jiemian(search_day: date) -> SourceResult:
             continue
         cursor = min(int(stamp.timestamp()) for stamp in stamps)
         oldest = min(oldest, min(stamps)) if oldest else min(stamps)
-        crossed = min(stamps).date() < window_start(search_day)
+        crossed = min(stamps).date() < window_start(search_day, 2)
         seen_ids: set[str] = set()
         for _ in range(MAX_PAGES - 1):
             if crossed:
@@ -303,7 +309,7 @@ def test_jiemian(search_day: date) -> SourceResult:
             page_oldest = min(api_stamps)
             oldest = min(oldest, page_oldest) if oldest else page_oldest
             cursor = int(page_oldest.timestamp())
-            crossed = page_oldest.date() < window_start(search_day)
+            crossed = page_oldest.date() < window_start(search_day, 2)
         if crossed:
             crossed_count += 1
         else:
@@ -314,7 +320,7 @@ def test_jiemian(search_day: date) -> SourceResult:
     result.coverage_complete = not incomplete
     result.oldest_fetched_at = iso(oldest) if oldest else None
     result.coverage_note = (
-        f"{target_count}个财经、消费及快报入口均已翻页越过三天窗口，入口间重复文章已按URL去重"
+        f"{target_count}个财经、消费及快报入口均已翻页越过两天窗口，入口间重复文章已按URL去重"
         if not incomplete else f"未越过时间边界的频道：{', '.join(incomplete)}"
     )
     if incomplete:
@@ -600,6 +606,7 @@ def render_html(payload: dict[str, Any]) -> str:
     rows: list[str] = []
     details: list[str] = []
     for result in payload["results"]:
+        window_label = f"{result['window_days']}天"
         badge = "完整" if result["coverage_complete"] else "受限"
         badge_class = "ok" if result["coverage_complete"] else "warn"
         rows.append(
@@ -607,7 +614,7 @@ def render_html(payload: dict[str, Any]) -> str:
             f"<td>{html.escape(result['source'])}</td><td>{html.escape(result['status'])}</td>"
             f"<td><span class=\"badge {badge_class}\">{badge}</span></td>"
             f"<td>{result['pages_fetched']}</td><td>{result['returned_count']}</td>"
-            f"<td>{result['raw_window_count']}</td><td>{html.escape(result['oldest_fetched_at'] or '')}</td>"
+            f"<td>{window_label}</td><td>{result['raw_window_count']}</td><td>{html.escape(result['oldest_fetched_at'] or '')}</td>"
             f"<td>{html.escape(result['coverage_note'] or result['error'] or '')}</td></tr>"
         )
         item_rows = "".join(
@@ -615,18 +622,18 @@ def render_html(payload: dict[str, Any]) -> str:
             f"{html.escape(item['title'])}</a><small>{html.escape(item['published_at'])}"
             f" · {html.escape(item.get('query') or '')}</small></li>"
             for item in result["items"]
-        ) or "<li>三天窗口内没有取得条目。</li>"
+        ) or "<li>该来源时间窗口内没有取得条目。</li>"
         details.append(
-            f"<section><h2>{html.escape(result['source'])}<span>{result['raw_window_count']} 条</span></h2>"
+            f"<section><h2>{html.escape(result['source'])}<span>{window_label}窗口 · {result['raw_window_count']} 条</span></h2>"
             f"<p class=\"note\">{html.escape(result['coverage_note'] or '')}</p><ul>{item_rows}</ul></section>"
         )
     complete_count = sum(bool(row["coverage_complete"]) for row in payload["results"])
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>三天原始新闻池</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>按来源时间窗口的原始新闻池</title>
 <style>body{{font:14px/1.55 system-ui,sans-serif;color:#1f2328;max-width:1280px;margin:28px auto;padding:0 20px;background:#fff}}h1{{font-size:26px;margin-bottom:4px}}h2{{display:flex;justify-content:space-between;align-items:center;font-size:20px;margin-top:30px;border-bottom:1px solid #d8dee4;padding-bottom:8px}}h2 span{{font-size:14px;color:#59636e}}table{{border-collapse:collapse;width:100%;margin:20px 0}}th,td{{border:1px solid #d0d7de;padding:8px;vertical-align:top}}th{{background:#f6f8fa}}li{{margin:7px 0}}small{{display:block;color:#66707a}}a{{color:#0969da}}.meta,.note{{color:#59636e}}.badge{{display:inline-block;padding:1px 7px;border-radius:4px;font-weight:600}}.ok{{color:#116329;background:#dafbe1}}.warn{{color:#7d4e00;background:#fff1c2}}.summary{{padding:12px 14px;background:#f6f8fa;border-left:4px solid #0969da}}</style></head><body>
-<h1>三天原始新闻池</h1><p class="meta">搜索日 {payload['search_date']}，窗口 {payload['window_start']} 至 {payload['search_date']}（上海时区）。采集阶段不做关键词筛选，不做子 agent 评价。巨潮资讯网不在本池堆量，待候选形成后按公司与事件定向补证。</p>
-<p class="summary">六个来源三天内按 URL 去重共 {payload['total_raw_window']} 条；{complete_count}/6 个来源已验证翻页边界或接口耗尽。检索型来源受接口能力限制，不会标成全量完成。</p>
-<table><thead><tr><th>来源</th><th>状态</th><th>覆盖</th><th>抓取批次</th><th>页面返回</th><th>三天条目</th><th>最早抓取时间</th><th>覆盖说明</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
+<h1>原始新闻池</h1><p class="meta">搜索日 {payload['search_date']}（上海时区）。界面新闻窗口为当天和前一天；其他来源窗口为当天及此前两天。采集阶段不做关键词筛选，不做模型或子 agent 评价。巨潮资讯网不在本池堆量，待候选形成后按公司与事件定向补证。</p>
+<p class="summary">六个来源按各自时间窗口进行 URL 去重，共 {payload['total_raw_window']} 条；{complete_count}/6 个来源已验证翻页边界或接口耗尽。检索型来源受接口能力限制，不会标成全量完成。</p>
+<table><thead><tr><th>来源</th><th>状态</th><th>覆盖</th><th>抓取批次</th><th>页面返回</th><th>窗口</th><th>窗口内条目</th><th>最早抓取时间</th><th>覆盖说明</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 {''.join(details)}</body></html>"""
 
 
@@ -639,8 +646,15 @@ async def run(search_day: date) -> dict[str, Any]:
     results = await asyncio.gather(*(
         asyncio.to_thread(timed_test, source, function, search_day) for source, function in tests
     ))
+    for result in results:
+        if result.window_start is None:
+            result.window_start = window_start(search_day, result.window_days).isoformat()
     return {
         "search_date": search_day.isoformat(), "window_start": window_start(search_day).isoformat(),
+        "source_windows": {
+            result.source: {"days": result.window_days, "start": result.window_start}
+            for result in results
+        },
         "execution": "concurrent_per_source_then_join",
         "total_returned": sum(result.returned_count for result in results),
         "total_raw_window": sum(result.raw_window_count for result in results),
@@ -662,7 +676,11 @@ def main() -> None:
     (output_dir / "source-tests.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     (output_dir / "source-tests.html").write_text(render_html(payload), encoding="utf-8")
     (output_dir / "raw-materials.json").write_text(json.dumps({
-        "run": {"search_date": payload["search_date"], "window_start": payload["window_start"]},
+        "run": {
+            "search_date": payload["search_date"],
+            "window_start": payload["window_start"],
+            "source_windows": payload["source_windows"],
+        },
         "searches": payload["results"], "raw_materials": raw_materials,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({

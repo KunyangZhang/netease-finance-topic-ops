@@ -46,6 +46,13 @@ def validate_db(path: Path) -> dict:
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND upper(grade)='S' AND search_date=?",
         (report_date,),
     ).fetchone()[0] if report_date else 0
+    s_evidence_count = conn.execute(
+        """SELECT COUNT(DISTINCT s.url) FROM sources s
+           JOIN topic_sources ts ON ts.source_id=s.source_id
+           JOIN topics t ON t.topic_id=ts.topic_id
+           WHERE t.discovered_date=? AND upper(s.grade)='S' AND s.directly_citable=1""",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0
     final_without_s = conn.execute(
         """SELECT COUNT(*) FROM topics t
            WHERE t.status IN ('submitted','approved') AND t.discovered_date=?
@@ -66,6 +73,8 @@ def validate_db(path: Path) -> dict:
         failures.append("未记录Web Search或腾讯新闻CLI资料")
     if final_count < 4:
         failures.append(f"成功选题不足4条：{final_count}条")
+    if s_evidence_count < 20:
+        failures.append(f"候选补证后的S级资料不足20条：{s_evidence_count}条")
     return {
         "topics": topic_count,
         "sources": source_count,
@@ -76,6 +85,7 @@ def validate_db(path: Path) -> dict:
         "web_search_materials": web_count,
         "tencent_news_materials": tencent_count,
         "s_grade_materials": s_material_count,
+        "s_grade_evidence": s_evidence_count,
         "final_without_s": final_without_s,
         "complete": not failures,
         "failures": failures,
