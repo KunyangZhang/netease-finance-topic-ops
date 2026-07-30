@@ -11,4 +11,3 @@ __pycache__/
 /scripts/enrich_daily_*.py
 /scripts/rescreen_daily_*.py
 /scripts/rewrite_daily_*.py
-/scripts/render_daily_dashboard.py

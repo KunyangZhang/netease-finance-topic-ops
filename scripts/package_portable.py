@@ -13,7 +13,7 @@ import yaml
 
 EXCLUDED_PARTS = {"__pycache__", "node_modules", ".git", "outputs", "reports"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".log", ".sqlite", ".db"}
-EXCLUDED_FILES = {"README.md", "scripts/render_daily_dashboard.py"}
+EXCLUDED_FILES = {"README.md"}
 RUN_SCRIPT_PATTERN = re.compile(
     r"^scripts/(?:build|collect|enrich|rescreen|rewrite)_daily_\d{4}_\d{2}_\d{2}.*\.py$"
 )

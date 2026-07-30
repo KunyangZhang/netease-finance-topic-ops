@@ -89,6 +89,23 @@ def check_tencent_cli() -> dict:
     }
 
 
+def check_deepseek_key() -> dict:
+    configured = bool(os.environ.get("DEEPSEEK_API_KEY", "").strip())
+    config_path = Path(os.environ.get(
+        "DEEPSEEK_ENV_FILE",
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "netease-finance-topic-ops" / "deepseek.env",
+    ))
+    if not configured and config_path.is_file():
+        configured = any(
+            line.strip().removeprefix("export ").startswith("DEEPSEEK_API_KEY=")
+            and bool(line.split("=", 1)[1].strip().strip("'\""))
+            for line in config_path.read_text(encoding="utf-8").splitlines()
+            if "=" in line
+        )
+    return {"configured": configured, "status": "configured" if configured else "missing"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strict", action="store_true", help="Return non-zero when a required component is missing.")
@@ -140,6 +157,7 @@ def main() -> None:
     children = {name: not missing for name, missing in child_missing_files.items()}
     wechat_dep = (skills_dir / "wechat-article-search" / "node_modules" / "cheerio").exists()
     tencent = check_tencent_cli()
+    deepseek = check_deepseek_key()
 
     artifact_status = "unchecked"
     artifact_ok = None
@@ -164,6 +182,7 @@ def main() -> None:
         "wechat_cheerio_installed": wechat_dep,
         "credentials": {
             "tencent_news": tencent,
+            "deepseek": deepseek,
         },
         "artifact_tool": {"status": artifact_status, "ok": artifact_ok},
     }
@@ -185,6 +204,8 @@ def main() -> None:
         failures.append("tencent-news-cli")
     elif not tencent["api_key_configured"]:
         failures.append("Tencent News API key")
+    if not deepseek["configured"]:
+        failures.append("DeepSeek API key")
     # artifact-tool is preferred but openpyxl provides a validated portable fallback.
 
     result["failures"] = failures

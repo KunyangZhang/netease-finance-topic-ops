@@ -8,7 +8,7 @@ from datetime import date, datetime
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-import test_named_sources as sources
+import collect_named_sources as sources
 
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -43,6 +43,14 @@ def flow_page(stamps: list[datetime], callback: str, has_next: bool = True) -> F
 
 
 class SourceCollectorTests(unittest.TestCase):
+    def test_failed_source_is_marked_incomplete(self) -> None:
+        def fail(_search_day):
+            raise RuntimeError("offline")
+
+        result = sources.collect_timed("界面新闻", fail, date(2026, 7, 31))
+        self.assertEqual(result.status, "error")
+        self.assertEqual(result.coverage_status, "incomplete")
+
     def test_deduplicate_preserves_all_query_provenance(self) -> None:
         rows = sources.deduplicate([
             {"title": "same", "url": "https://example.com/a?from=one", "query": "最新"},

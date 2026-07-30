@@ -24,6 +24,7 @@ ARTICLE_CLASSES = {
     "information_brief": ("资讯-小稿件", "1-2小时", "围绕主线按需组织"),
     "deep_feature": ("深度稿件", "约1周", "围绕主线按需组织"),
 }
+REQUIRED_COLLECTION_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI")
 
 
 def validate_db(path: Path) -> dict:
@@ -44,14 +45,19 @@ def validate_db(path: Path) -> dict:
     material_count = conn.execute(
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND search_date=?", (report_date,)
     ).fetchone()[0] if report_date else 0
-    web_count = conn.execute(
-        "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND lower(channel)='web_search' AND search_date=?",
-        (report_date,),
-    ).fetchone()[0] if report_date else 0
     tencent_count = conn.execute(
-        "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND lower(channel) IN ('tencent_news','tencent_news_cli') AND search_date=?",
+        "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND lower(channel) IN ('tencent_news','tencent_news_cli','tencent_news_channel','tencent_news_qa') AND search_date=?",
         (report_date,),
     ).fetchone()[0] if report_date else 0
+    search_rows = conn.execute(
+        "SELECT channel,status FROM search_logs WHERE search_date=?", (report_date,)
+    ).fetchall() if report_date else []
+    attempted_sources = {str(channel) for channel, _ in search_rows}
+    missing_sources = [source for source in REQUIRED_COLLECTION_SOURCES if source not in attempted_sources]
+    incomplete_sources = [
+        str(channel) for channel, status in search_rows
+        if str(channel) in REQUIRED_COLLECTION_SOURCES and str(status).lower() in {"error", "incomplete", "unavailable"}
+    ]
     s_material_count = conn.execute(
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND upper(grade)='S' AND search_date=?",
         (report_date,),
@@ -155,8 +161,10 @@ def validate_db(path: Path) -> dict:
     failures = []
     if material_count < 100:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
-    if web_count == 0 and tencent_count == 0:
-        failures.append("未记录Web Search或腾讯新闻CLI资料")
+    if missing_sources:
+        failures.append(f"固定六源未全部执行：{', '.join(missing_sources)}")
+    if incomplete_sources:
+        failures.append(f"固定六源存在失败：{', '.join(sorted(set(incomplete_sources)))}")
     if s_evidence_count < 20:
         failures.append(f"候选补证后的S级资料不足20条：{s_evidence_count}条")
     return {
@@ -166,7 +174,6 @@ def validate_db(path: Path) -> dict:
         "final": final_count,
         "orphans": orphan_count,
         "qualified_materials": material_count,
-        "web_search_materials": web_count,
         "tencent_news_materials": tencent_count,
         "s_grade_materials": s_material_count,
         "s_grade_evidence": s_evidence_count,
@@ -193,7 +200,7 @@ def validate_xlsx(path: Path) -> dict:
                         error_hits.append(f"{name}:{token}")
         if error_hits:
             raise ValueError(f"XLSX formula errors: {error_hits}")
-    return {"sheets": sorted(sheets), "formula_errors": 0}
+    return {"complete": True, "sheets": sorted(sheets), "formula_errors": 0}
 
 
 def validate_docx(path: Path) -> dict:
@@ -260,6 +267,7 @@ def validate_docx(path: Path) -> dict:
         if fact_count == 0 and "资讯-小稿件" not in document_text and not zero_topic_report:
             raise ValueError("DOCX has no '- conclusion: data' fact paragraphs")
     return {
+        "complete": True,
         "exists": True,
         "notes": 0,
         "superscript": 0,
@@ -272,18 +280,45 @@ def validate_docx(path: Path) -> dict:
     }
 
 
+def validate_web(path: Path, docx: Path, xlsx: Path, db: Path) -> dict:
+    index = path / "index.html"
+    audit = path / "audit.html"
+    missing = [str(item) for item in (index, audit) if not item.is_file()]
+    if missing:
+        raise ValueError(f"web dashboard missing files: {missing}")
+    text = index.read_text(encoding="utf-8")
+    expected = [docx.name, xlsx.name, db.name]
+    absent = [name for name in expected if name not in text]
+    if absent:
+        raise ValueError(f"web dashboard missing delivery links: {absent}")
+    forbidden = ["IT之家"]
+    hits = [value for value in forbidden if value in text or value in audit.read_text(encoding="utf-8")]
+    if hits:
+        raise ValueError(f"web dashboard contains forbidden source expansion text: {hits}")
+    return {"complete": True, "index": str(index), "audit": str(audit), "delivery_links": expected}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
     parser.add_argument("--xlsx", required=True)
     parser.add_argument("--docx", required=True)
+    parser.add_argument("--web-dir", required=True)
     args = parser.parse_args()
+    db, xlsx, docx = Path(args.db), Path(args.xlsx), Path(args.docx)
     result = {
-        "sqlite": validate_db(Path(args.db)),
-        "xlsx": validate_xlsx(Path(args.xlsx)),
-        "docx": validate_docx(Path(args.docx)),
+        "sqlite": validate_db(db),
+        "xlsx": validate_xlsx(xlsx),
+        "docx": validate_docx(docx),
+        "web": validate_web(Path(args.web_dir), docx, xlsx, db),
     }
+    result["failures"] = list(result["sqlite"].get("failures", []))
+    result["complete"] = not result["failures"] and all(
+        section.get("complete") is True for section in result.values() if isinstance(section, dict)
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if not result["complete"]:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

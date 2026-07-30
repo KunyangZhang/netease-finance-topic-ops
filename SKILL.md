@@ -1,138 +1,195 @@
 ---
 name: netease-finance-topic-ops
-description: 自动完成网易财经消费行业每日选题运营，包括使用 Web Search、腾讯新闻CLI和指定媒体搜索至少100条按来源时间窗口去重的资料，先做A/B/C/D价值分流，再将入选题标注为资讯中深度、资讯小稿或深度稿件，允许最终推荐0至4条，完成网易同题查重、Excel与SQLite双台账留痕，并无条件生成Word报送文档；同时内置资讯子Skill和跨电脑部署工具。用于“今日选题”“财经选题搜索”“快讯选题”“深度选题”“选题台账”“选题Word报送”“部署选题Skill”或复盘历史选题等任务。
+description: 运行网易财经消费行业每日选题固定生产链：无模型并发采集界面、澎湃、虎嗅、36氪、金错刀和腾讯新闻，使用 DeepSeek 逐条语义审核，再由 agent 完成价值分流、高潜候选、S级补证、网易查重和0至4题决策，最后生成并验证 SQLite、Excel、Word 和网页。用于今日选题、财经选题、快讯/深度选题、选题台账、Word报送、网页交付、历史查重或部署该流程。
 ---
 
 # 网易财经选题运营
 
-把每日选题视为一条可审计的数据流水线。所有候选均入库；聚合平台只提供线索，最终事实必须回到官方、公告、财报或权威媒体原文。
+只运行这一条生产链，不扩源、不跳步、不在生产任务中修改脚本：
 
-## 启动前
+`固定六源全量采集 -> DeepSeek语义审核 -> A/B/C/D价值分流 -> 高潜候选 -> S级补证 -> 网易查重 -> 选出0至4题 -> SQLite/Excel/Word -> 完整性验证 -> 网页匹配`
 
-1. 首先读取并执行最高优先级的 `references/selection-value-gate.md`，再读取 `references/article-classification.md`、`references/editorial-rules.md`、`references/topic-selection-guidance.md`、`references/channel-priority.md` 和 `references/source-reliability.md`。形成候选后、开始立项判断或撰写选题底稿前，必须完整读取 `references/editorial-working-prompt.md` 和 `references/research-material-requirements.md`。任何数量、评分或写作规则不得覆盖选题价值门槛和稿件分类。
-2. 涉及字段、状态或查重时，再读取 `references/ledger-schema.md`。
-3. 先确认 Web Search 可用，并用它检索 `references/channel-priority.md` 中的指定站点，优先覆盖界面、澎湃新闻、金错刀、虎嗅、36氪、巨潮资讯网、同花顺、天眼查、裁判文书网、黑猫投诉、小红书和微博。Web Search 是检索手段，不等于信源等级；等级按实际落地页判定。内嵌资讯子 Skill 是补充渠道，不得作为开始搜索的前置条件，也不得替代指定主渠道和官方原文核验。
-4. 需要调用内嵌子 Skill 时，再使用工作区依赖加载器取得 Python、Node.js 和可用的 `@oai/artifact-tool` 路径，并用加载器返回的 Python 执行 `scripts/ensure_ready.py --node-executable <node路径>`；取得工作区 `node_modules` 时追加 `--artifact-node-modules <node_modules路径>`。某个子 Skill 不可用时记录 `unavailable`，继续使用 Web Search、官方网站和其他可用渠道；不得把未执行的渠道写成已完成。
-5. 首次部署、更换电脑或保障失败时，读取 `references/deployment.md` 和 `references/api-keys.md`。
-6. 将当天工作目录设为用户指定目录；未指定时使用当前目录下 `outputs/YYYY-MM-DD/`。
-7. 沿用已有 `topic-ledger.sqlite`，不得为新一天另建历史库。
+## 运行原则
 
-## 每日流程
+- 把采集、审核、编辑判断和文件生成分开。确定性阶段只运行固定脚本。
+- 原始池只包含界面新闻、澎湃新闻、虎嗅、36氪、金错刀和腾讯新闻。不得加入IT之家或其他平台，不使用Web Search扩充原始池。Web Search只在高潜候选形成后用于定位S级官方原文。
+- 采集阶段不调用大语言模型，不按关键词、行业或标题删除新闻；只做时间过滤、字段规范化和URL去重。
+- DeepSeek只做逐条语义审核，不做最终选题和写作。agent不得预筛或改写DeepSeek结论。
+- agent只在语义审核和来源门槛通过后做价值判断、补证、查重和编辑内容。
+- Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。
+- 生产运行不得创建或修改采集器、审核器、入库器、生成器、验证器和Skill规则。发现代码问题时终止生产任务，另开维护任务。
+- DeepSeek和腾讯新闻凭证只从本机安全配置读取，不写入仓库、日志、命令参数或产物。
 
-### 0. 先过选题价值门槛
+## 1. 启动与规则加载
 
-对每个候选执行 `references/selection-value-gate.md` 的五项门槛、直接否决、五问测试和A/B/C/D分流。第2项“实质性后果”或第3项“非行业常态”不满足时，不得进入A/B类中深度或深度写作，但继续判断是否满足C类快讯门槛。两个深度反问无法明确回答时不得写深度稿。D类不得生成文本；不得先写稿再反向论证价值。
+先完整读取：
 
-### 0.1 确定稿件形态
+1. `references/selection-value-gate.md`
+2. `references/article-classification.md`
+3. `references/editorial-rules.md`
+4. `references/channel-priority.md`
+5. `references/source-reliability.md`
+6. `references/editorial-working-prompt.md`
+7. `references/research-material-requirements.md`
+8. `references/ledger-schema.md`
 
-按`references/article-classification.md`记录`article_class`、中文标签、建议周期和结构。A/B类可分为资讯中深度或深度稿件；C类只可分为资讯小稿。分类必须在生成标题和正文结构之前完成。
-
-### 1. 建立搜索窗口
-
-- 以上海时区搜索日为基准，界面新闻只采集搜索日当天及前1个自然日，共2个自然日；其他来源采集搜索日当天及此前2个自然日，共3个自然日。缺失发布时间、早于对应来源窗口或晚于搜索日的资料不计入搜索门槛，也不能作为最终选题信源。
-- 聚焦食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售、汽车和科技；汽车与科技均为正式选题范围，不得视为补位题。
-- 优先龙头、独角兽、国内企业及外企中国业务。
-- 先列公司池和事件词，再按渠道优先级搜索；不得只搜宽泛的“财经新闻”。
-
-### 2. 搜索并累计至少100条资料
-
-严格按 `references/channel-priority.md` 执行。先用 Web Search、腾讯新闻CLI和指定媒体按公司、行业、事件词搜索新闻池。界面、澎湃新闻、虎嗅、36氪、金错刀和腾讯新闻CLI必须逐项执行并分别留痕。巨潮资讯网不参与原始新闻池堆量；待子agent筛出高潜候选后，再按候选公司、证券代码、事件和公告类型定向检索巨潮，补充公告、财报等S级原文。权威媒体负责热点跟进和交叉核验，商业科技媒体负责选题发现，数据公告平台负责候选补证，投诉和社交平台只提供线索与流量信号。
-
-各站搜索可以并发执行以提高效率，但必须满足三个条件：每站单独记录查询、状态、耗时、返回数、对应时间窗口内原始数和错误；所有并发任务结束后再按各来源窗口做时效过滤和URL去重；汇总门槛未通过前不得开始拆解、评分和选题。单站失败不得取消其他站任务，也不得把失败站记为已完成。
-
-采集阶段禁止用行业关键词或标题规则删除资料。界面新闻持续分页到发布时间早于两天窗口，其他来源持续分页到早于三天窗口，把对应窗口内能取得标题、摘要、正文片段、作者、实际来源和URL的结果全部写入 `raw_materials`。澎湃同时抓财经频道、快讯时间线和精选频道；虎嗅至少抓商业消费、金融财经、医疗、健康频道，并保留接口返回的 `is_original` 与来源标签；36氪同时抓最新、推荐、创投、财经、汽车、AI、科技、项目推荐、专精特新、创新、企服、消费、城市、职场、企业号、红人、其他17个资讯频道及快讯；腾讯新闻除CLI主题检索外还抓财经频道公开信息流和热问频道公开榜单。关键词只用于扩展查询、公司名归一化和查重，不能决定资料是否入池。每个来源记录时间窗口、抓取批次、是否越过时间边界、最早抓取时间和覆盖完整性；算法流、榜单或其他无法证明全量覆盖的检索型来源必须标为 `limited`。
-
-原始池去重后，优先使用配置好的 DeepSeek Flash 批量并发语义审核；运行 `scripts/run_deepseek_review.sh`，由包装器从进程环境或本机配置目录加载 `DEEPSEEK_API_KEY` 后调用 `scripts/review_with_deepseek.py`。不得把密钥写入命令参数、仓库、产物或日志。未配置该API时，才按 `result_id` 稳定排序并拆成互不重叠的批次，启动多个语义筛选子agent并行审核。两种方式均须遵守 `references/semantic-screening.md`，每个审核任务只接收原始资料，不接收关键词命中、主agent预判或其他分片结论。审核器逐条判断是否属于目标消费行业、标记实际来源、渠道类别、S至D等级和理由。主agent不得预筛或直接改写审阅结论；发现漏审或字段错误时只重试对应批次。
-
-这5个子 Skill 的可迁移源码位于 `assets/bundled-skills/`。正常运行时调用安装到 Codex skills 目录中的同名 Skill；缺失时可按部署说明补齐，但不得因此停止 Web Search 和官方源搜索。
-
-每次查询必须记录：查询词、渠道、执行时间、耗时、返回条数、对应来源时间窗口内原始条数和错误。`raw_materials` 按规范化URL去重后至少100条，且每条都必须有且只有一条审核记录。合并分片时以原始池ID全集为基准，校验无漏项、无重复、无陌生ID，并记录每个分片的审核器、起止时间、耗时、输入数、输出数和修正次数。判断为 `include` 的语义合格池也必须至少100条并包含 Web Search 或腾讯新闻CLI结果，才能开始拆解、评分和选题。合格池还必须满足：界面与澎湃新闻合计至少15条且每站至少3条；虎嗅、36氪和金错刀合计至少20条；上述五个媒体合计至少35条；任一实际来源平台不得贡献过半。六个新闻来源均须实际查询，即使某站当日为0条也要保留查询与错误记录。巨潮定向补证结果不计入原始新闻池100条门槛。任一原始资料漏审、审阅字段不全或原始池门槛未达标时继续搜索或退回对应分片，不得提前进入选题。
-
-### 3. 回溯原始证据
-
-- 每个最终候选必须绑定至少1个三天窗口内的S级来源；S级来源负责支撑事件成立、关键数字和核心结论。A级和B级来源只用于交叉验证、背景和补充，不得替代S级门槛。子agent形成高潜候选后，必须按候选公司和事件定向查询巨潮、交易所、监管或公司官网补证。
-- 高潜候选全部完成定向补证后，候选证据池按规范化URL去重的S级资料必须至少20条。该门槛在候选形成后、最终提交前检查，不要求原始新闻池预先具备20条S级资料，也不把补证资料计入原始新闻池100条门槛。
-- 对数字、日期、公司表述和监管结论逐项核验。
-- 保存原文标题、URL、发布时间、抓取时间、关键句及其支持的事实。
-- 默认不下载或归档原文文件，不生成网页截图、正文TXT、PDF副本或哈希。最终候选只保存原文标题、URL、发布时间、抓取时间、关键句和支持事实；只有用户当次明确要求证据归档时才临时执行。
-- 黑猫投诉、小红书、微博、热榜和聚合摘要不得作为事实证据，只能形成线索或流量信号；采用其线索时，必须由三天内的 S 级原文或界面、澎湃新闻等权威媒体独立跟进确认。
-
-### 4. 拆解选题
-
-把候选整理为：`公司 + 最新事件 + 最强数字 + 唯一核心问题 + 统摄判断`。严格使用 `references/editorial-working-prompt.md` 完成立项预审、材料分层、最强数字排序和口径核验，再按“结果、原因、检验”组织2至3个递进矛盾。`references/topic-selection-guidance.md` 继续约束过题共性、热度题和失败题。不得并列堆放互不相关的方向，不得广告化，也不得为了负面而硬黑。
-
-写稿前按 `references/research-material-requirements.md` 先确定唯一核心问题、主判断和2至4个证据问题，再选择并记录 `article_type`。八层资料是按问题调用的检索菜单，不是正文配额：三年财报只用于证明趋势、周期或低基数；同行只用于检验行业共性或相对表现；官方口径只在直接解释核心问题时采用。每条最终来源记录 `material_layers`、`source_role`、`period_label`、`source_use`、`relevance_note` 和是否为当期核心触发。无法映射到“结果、原因、检验”之一的资料不得进入最终候选来源池或Word。每个最终题仍必须有至少1条三天窗口内的S级核心事件原文。
-
-### 5. 评分与否决
-
-先执行选题价值门槛和直接否决，再对通过者按100分制评分：时效20、企业主体15、事件强度15、矛盾20、流量10、延展性10、证据10。评分只排序，不得让高分覆盖价值门槛。
-
-以下任一项直接淘汰：网易财经或网易号外已发完全同题；核心事实无法核实；超过时效且无新增事实；纯广告；硬黑或明显失衡。对仅有短时热搜、没有主流媒体或责任主体跟进、企业认知度和行业代表性均弱、绝对及相对金额均小、没有企业正式回应且无法独立核实的候选，按 `references/topic-selection-guidance.md` 淘汰或保持待核验。
-
-### 6. 历史查重
-
-1. 先查 SQLite 的精确指纹。
-2. 再查同公司、同事件类型和标准关键词的相似度。
-3. 再人工搜索网易财经、网易号外和公众号后台；无法访问的渠道标记 `not_checked`，不得假定通过。
-4. 旧题出现实质新增事实时，填写“新增事实”和“人工覆盖理由”。
-
-使用：
-
-```powershell
-python scripts/topic_ops.py ingest --db topic-ledger.sqlite --input candidates.json --output normalized.json
-```
-
-### 7. 选出报送题
-
-- 每日最终推荐0至4条，不设置最低数量。
-- Word只收录状态为 `submitted` 或 `approved` 的最终题。
-- 候选、淘汰、驳回、重复和已发布题仍全部保留在 SQLite 与Excel中。
-- 不得为了数量扩大解释、制造矛盾或把B/C/D类包装为A类。通过快讯门槛的C类可以作为明确标注的资讯小稿报送；D类不得报送。0条时仍生成Word，并写明“本批材料没有达到网易财经报送标准的选题”。
-
-### 8. 生成双台账与Word
-
-按 `references/topic-selection-guidance.md` 记录网易财经、APP、PC、微博及APP/WWW分享、回流、跟帖；未取得的字段留空并标记不可用，不得填0。先导出统一JSON：
-
-```powershell
-python scripts/topic_ops.py export --db topic-ledger.sqlite --output ledger-export.json
-```
-
-再生成Excel。运行前在当天工作目录建立指向加载器所给 `node_modules` 的目录联接：
-
-```powershell
-node scripts/build_workbook.mjs --input ledger-export.json --output 每日选题台账.xlsx
-```
-
-工作区没有 `@oai/artifact-tool` 时，使用已纳入便携依赖的确定性回退生成器，不得从未知 npm 源安装同名包：
+运行严格保障：
 
 ```bash
-python scripts/build_workbook_fallback.py --input ledger-export.json --output 每日选题台账.xlsx
+python scripts/ensure_ready.py \
+  --skills-dir "${CODEX_HOME:-$HOME/.codex}/skills" \
+  --node-executable "$(command -v node)"
 ```
 
-生成B版Word：
+必须得到`ready: true`。失败时停止，不得降级成临时爬虫或其他新闻源。
 
-```powershell
-python scripts/generate_report.py --input normalized.json --output 每日财经选题.docx
+## 2. 固定六源全量采集
+
+唯一生产入口：
+
+```bash
+RUN_DATE=YYYY-MM-DD
+RUN_DIR="outputs/$RUN_DATE"
+python scripts/collect_named_sources.py \
+  --search-date "$RUN_DATE" \
+  --output-dir "$RUN_DIR"
 ```
 
-Word为A类公司稿、已完成组合的B类行业稿和通过快讯门槛的C类小稿生成内容。每题标题下必须显示中文稿件类型、建议周期和结构。所有稿件都围绕唯一主线组织正常正文结构，板块数量不按稿件形态设置硬性上下限；只保留能够证明结果、解释原因或检验判断的板块，不为满足数量硬凑，也不得按“公告、三年财报、同行、官方口径”机械分段。事实段和写稿要点以`- `开头，不使用Word原生圆点项目符号。正文不使用脚注、尾注、上标或下标，所有实际来源在文末“主要信源”去重列出。A/B/C/D路由和S/A/B/C/D信源等级只用于内部台账，不得显示在Word正文或文末信源中。没有成功选题时也必须生成Word并如实说明，不把0条视为未达标。
+固定来源和窗口：
 
-### 9. 验证与交付
+- 界面新闻：搜索日及前1个自然日，共2天。
+- 澎湃新闻、虎嗅、36氪、金错刀、腾讯新闻：搜索日及前2个自然日，共3天。
+- 覆盖采集器内已定义的快讯、精选、原创、财经、消费、汽车、AI、科技等频道。
+- 六源并发结束后再统一按窗口过滤和规范化URL去重。
+- 每个来源分别记录状态、耗时、返回量、窗口内数量、最早日期和`complete/limited/incomplete`覆盖状态。
+- 六个来源都必须实际执行并留痕；原始去重池至少100条。
 
-```powershell
-python scripts/validate_outputs.py --db topic-ledger.sqlite --xlsx 每日选题台账.xlsx --docx 每日财经选题.docx
+产物固定为`source-tests.json`、`source-tests.html`和`raw-materials.json`。禁止在运行时新增来源、改写采集器或生成日期专用采集脚本。
+
+## 3. DeepSeek逐条语义审核
+
+```bash
+sh scripts/run_deepseek_review.sh \
+  --input "$RUN_DIR/raw-materials.json" \
+  --output "$RUN_DIR/deepseek-material-reviews.json" \
+  --audit "$RUN_DIR/deepseek-review-audit.json" \
+  --batch-size 15 \
+  --concurrency 200 \
+  --timeout 120 \
+  --retries 3
 ```
 
-必须检查：SQLite记录与关系完整性、按来源时间窗口去重的资料数、Web Search或腾讯新闻CLI覆盖、候选补证后的S级来源门槛、唯一核心问题和证据问题已记录、每条最终来源均有主线用途且在正文实际引用、Excel四张工作表及公式错误、DOCX在任何结果下均存在、正文不含脚注、尾注、上标或下标、事实段和提纲使用普通段落且以`- `开头、文末存在“主要信源”、Word不显示S/A/B/C/D等级、每个事实段符合`- 短结论：对应数据`，并完成 `references/editorial-working-prompt.md` 与 `references/research-material-requirements.md` 的静默自检。遵从用户要求，不进行图片渲染检查。
+DeepSeek直接阅读标题、摘要、作者、来源和页面信息。每条资料唯一输出：
 
-交付时报告：搜索截止时间、各来源窗口、去重资料总数、Web Search与腾讯新闻CLI资料数、候选补证S级资料数、覆盖渠道、最终题数、淘汰与重复数量、未核验项、SQLite/Excel/Word路径及验证结果。不得把未执行的搜索或验证写成已完成。
+- `include`或`exclude`
+- 所属行业
+- 实际来源
+- 渠道类型
+- S/A/B/C/D信源等级
+- 具体判断理由
 
-## 跨电脑部署
+按原始`result_id`全集检查漏审、重复和陌生ID；失败批次只重试对应批次或从检查点恢复。语义合格池至少100条，并满足`references/channel-priority.md`的来源配额，才进入编辑阶段。DeepSeek不可用时停止生产任务；不得用关键词规则或临时agent审核替代。
 
-便携包包含父 Skill、5个资讯子 Skill、依赖锁定文件、安装脚本和预检脚本。部署步骤与支持边界见 `references/deployment.md`；全部密钥名称、获取地址和配置方式见 `references/api-keys.md`。
+## 4. 价值分流与稿件形态
 
-- Windows：运行 `powershell -ExecutionPolicy Bypass -File scripts/install-portable.ps1`；在 Codex 中优先用 `-PythonExecutable` 指向工作区依赖加载器返回的 Python。
-- macOS/Linux：运行 `sh scripts/install-portable.sh`。
-- 安装完成后重启 Codex，加载工作区依赖，并运行 `scripts/ensure_ready.py`；该脚本补全可修复组件并调用严格预检。
-- 不复制任何真实密钥、账号、Cookie、CLI凭据或本机缓存。
-- `@oai/artifact-tool`、Codex文档运行时和工作区依赖加载器由 Codex Desktop 提供，便携包只检测，不从第三方安装。
+agent读取全部`include`结果，先执行价值门槛，再决定稿件形态：
+
+- `A_company`：形成企业经营主线。
+- `B_industry_case`：能够由多案例形成行业问题。
+- `C_newsflash`：事实明确、时效强，适合资讯小稿。
+- `D_drop`：价值或证据不足，保留记录但不生成正文。
+
+A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定为资讯小稿。不得为凑题升级类别。
+
+## 5. 高潜候选
+
+每个候选整理为：
+
+`公司或主体 + 最新事件 + 最强数字 + 唯一核心问题 + 暂定主判断`
+
+只保留能服务唯一主线的材料，并标记为：
+
+- `result`：证明事件和异常结果。
+- `explanation`：解释结果如何形成。
+- `test`：检验解释是否持续或是否属于行业共性。
+
+无法映射到以上用途的资料不进入最终来源池。正文结构由主线和证据链决定，不设置固定板块数、矛盾数或提纲数。
+
+## 6. S级定向补证
+
+高潜候选形成后，才按公司、证券代码和事件定向检索巨潮、交易所、市场监管、法院、政府、公司公告、财报和正式回应。允许使用Web Search、官方站内搜索或公开接口定位原文，但搜索结果页和摘要不算S级证据，必须回到实际官方落地页。
+
+- 每个最终选题至少绑定1条近3日、可直接引用的S级核心事件原文。
+- 全部候选补证后，候选证据池至少有20条按规范化URL去重的S级资料。
+- S级补证不计入原始新闻池100条门槛。
+- 保存标题、URL、发布时间、抓取时间、关键句和支持事实；默认不下载截图、HTML、TXT或PDF副本。
+
+## 7. 网易查重与排序
+
+查重顺序：
+
+1. SQLite历史指纹。
+2. 同公司、同事件和标准关键词相似度。
+3. 网易财经和网易号外。
+4. 可访问的公众号后台；无权限时标记`not_checked`。
+
+旧题只有出现实质新增事实时才能再次报送。100分制只用于已通过价值门槛的候选排序，不得挽救不成立的选题。
+
+## 8. 选出0至4题
+
+- 最终报送0至4条，不设最低数量。
+- 汽车和科技属于正常范围，但不得机械补数量。
+- Word只收录`submitted`或`approved`题目。
+- 候选、淘汰、重复和报送状态全部进入SQLite和Excel。
+- 0条时Word明确写“本批材料没有达到网易财经报送标准的选题”。
+
+## 9. 生成SQLite、Excel、Word和网页
+
+将搜索、审核、候选和来源组装为`$RUN_DIR/delivery/candidates.json`，字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
+
+```bash
+DELIVERY="$RUN_DIR/delivery"
+python scripts/topic_ops.py ingest \
+  --db "$DELIVERY/topic-ledger.sqlite" \
+  --input "$DELIVERY/candidates.json" \
+  --output "$DELIVERY/processed-topics.json"
+python scripts/topic_ops.py export \
+  --db "$DELIVERY/topic-ledger.sqlite" \
+  --output "$DELIVERY/ledger-export.json"
+python scripts/build_workbook_fallback.py \
+  --input "$DELIVERY/ledger-export.json" \
+  --output "$DELIVERY/$RUN_DATE-topic-ledger.xlsx"
+python scripts/generate_report.py \
+  --input "$DELIVERY/processed-topics.json" \
+  --output "$DELIVERY/$RUN_DATE-finance-topics.docx"
+python scripts/render_daily_dashboard.py \
+  --processed "$DELIVERY/processed-topics.json" \
+  --output-dir "$RUN_DIR" \
+  --delivery-dir delivery
+```
+
+所有稿件使用正常正文结构，只保留证明结果、解释原因或检验判断所需内容。Word不使用脚注、尾注、上标或下标；事实段和写稿要点使用普通段落并以`- `开头；实际使用的信源统一列在文末，不显示内部信源等级。
+
+网页必须与同一份`processed-topics.json`匹配，展示采集覆盖、DeepSeek审核完整性、候选去向、S级补证、最终状态及SQLite/Excel/Word下载入口，不得硬编码日期、数量或来源说明。
+
+## 10. 完整性验证与交付
+
+```bash
+python scripts/validate_outputs.py \
+  --db "$DELIVERY/topic-ledger.sqlite" \
+  --xlsx "$DELIVERY/$RUN_DATE-topic-ledger.xlsx" \
+  --docx "$DELIVERY/$RUN_DATE-finance-topics.docx" \
+  --web-dir "$RUN_DIR"
+```
+
+检查SQLite关系、六源采集记录、原始池和审核ID全集、语义合格池、来源配额、S级证据、网易查重状态、Excel四张表、Word格式与引用、网页链接和交付文件一致性。只有验证结果`complete: true`且`failures`为空，任务才算成功；生成了文件但验证失败时必须报告失败。
+
+交付时报告搜索截止时间、各来源窗口、六源数量、原始去重数、DeepSeek纳入/排除数、高潜候选数、S级补证数、查重限制、最终题数、SQLite/Excel/Word/网页路径和验证结果。
+
+## Git与注册边界
+
+- GitHub只保存可复用的Skill、references、固定脚本、生成器、网页生成器、测试、样例和部署清单。
+- `outputs/`、SQLite、日志、API Key、日期专用脚本和其他运行产物只留本机。
+- 修改Skill后运行`skill-creator`的`quick_validate.py`、仓库测试和便携包检查，再通过安装脚本同步到`${CODEX_HOME:-$HOME/.codex}/skills`。
+
+跨电脑部署和密钥配置见`references/deployment.md`与`references/api-keys.md`。

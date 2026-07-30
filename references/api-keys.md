@@ -2,12 +2,12 @@
 
 ## 完整部署所需API Key
 
-腾讯新闻API Key用于新闻检索。DeepSeek API Key是可选的语义审核加速凭证；未配置时使用并行子agent审核，不影响公开渠道抓取。其余指定主渠道使用 Web Search、公开网页或官方原文，不配置其他财经搜索 API。
+腾讯新闻API Key用于固定六源采集中的腾讯新闻检索。DeepSeek API Key用于正式逐条语义审核。其余五个来源由固定采集器访问公开网页或接口，不配置其他财经搜索API。
 
 | 能力 | 配置名称 | 是否为环境变量 | 获取地址 | 配置方式 | 缺失影响 |
 |---|---|---:|---|---|---|
-| 腾讯新闻 | Tencent News API Key | 否，由CLI安全存储 | https://news.qq.com/exchange?scene=appkey | `tencent-news-cli apikey-set YOUR_KEY`，再以 `tencent-news-cli apikey-get` 验证 | `tencent-news`不可用；其余渠道可继续 |
-| DeepSeek语义审核 | `DEEPSEEK_API_KEY` | 是 | https://platform.deepseek.com/ | 优先设置进程环境变量；需本机持久化时，将仅含`export DEEPSEEK_API_KEY=...`的文件保存到用户配置目录并设为`600`，再运行`scripts/run_deepseek_review.sh`；也可用`--prompt-api-key`隐藏输入 | 改用并行子agent审核，抓取不受影响 |
+| 腾讯新闻 | Tencent News API Key | 否，由CLI安全存储 | https://news.qq.com/exchange?scene=appkey | `tencent-news-cli apikey-set YOUR_KEY`，再以`tencent-news-cli apikey-get`验证 | 固定六源采集不完整，停止生产流程 |
+| DeepSeek语义审核 | `DEEPSEEK_API_KEY` | 是 | https://platform.deepseek.com/ | 优先设置进程环境变量；需本机持久化时，将仅含`export DEEPSEEK_API_KEY=...`的文件保存到用户配置目录并设为`600`，再运行`scripts/run_deepseek_review.sh`；也可用`--prompt-api-key`隐藏输入 | 无法执行正式语义审核，停止生产流程 |
 
 ## 账号授权，不是API Key
 

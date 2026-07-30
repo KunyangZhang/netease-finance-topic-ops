@@ -23,6 +23,7 @@ import requests
 from bs4 import BeautifulSoup
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
+REQUIRED_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI")
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; FinanceTopicOps/1.0)"}
 MAX_PAGES = 30
 MAX_HIGH_VOLUME_PAGES = 120
@@ -61,6 +62,7 @@ class SourceResult:
     pages_fetched: int = 0
     boundary_crossed: bool = False
     coverage_complete: bool = False
+    coverage_status: str = "limited"
     oldest_fetched_at: str | None = None
     coverage_note: str | None = None
     error: str | None = None
@@ -138,14 +140,23 @@ def deduplicate(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(unique.values())
 
 
-def timed_test(source: str, function: Callable[[date], SourceResult], search_day: date) -> SourceResult:
+def collect_timed(source: str, function: Callable[[date], SourceResult], search_day: date) -> SourceResult:
     started = time.perf_counter()
     try:
         result = function(search_day)
     except Exception as exc:
-        result = SourceResult(source=source, status="error", error=str(exc), coverage_note="抓取任务异常")
+        result = SourceResult(
+            source=source, status="error", coverage_status="incomplete",
+            error=str(exc), coverage_note="抓取任务异常",
+        )
     result.duration_ms = round((time.perf_counter() - started) * 1000)
     result.raw_window_count = len(result.items)
+    if result.status == "error":
+        result.coverage_status = "incomplete"
+    elif result.coverage_complete:
+        result.coverage_status = "complete"
+    else:
+        result.coverage_status = "limited"
     return result
 
 
@@ -232,7 +243,7 @@ def jiemian_newsflash_api_rows(
     return items, stamps
 
 
-def test_jiemian(search_day: date) -> SourceResult:
+def collect_jiemian(search_day: date) -> SourceResult:
     categories = {
         "财经": 800, "金融": 9, "证券": 112, "投资": 86, "IPO": 699,
         "宏观": 174, "股市": 418, "财富": 410, "消费": 31, "时尚": 68,
@@ -369,7 +380,7 @@ def test_jiemian(search_day: date) -> SourceResult:
     return result
 
 
-def test_thepaper(search_day: date) -> SourceResult:
+def collect_thepaper(search_day: date) -> SourceResult:
     result = SourceResult(source="澎湃新闻", queries=["财经频道分页API", "快讯时间线API", "精选频道分页API"])
     channel_endpoint = "https://api.thepaper.cn/contentapi/nodeCont/getByChannelId"
     timeline_endpoint = "https://api.thepaper.cn/contentapi/node/timeline/contList"
@@ -511,7 +522,7 @@ def test_thepaper(search_day: date) -> SourceResult:
     return result
 
 
-def test_huxiu(search_day: date) -> SourceResult:
+def collect_huxiu(search_day: date) -> SourceResult:
     channels = {"商业消费": 103, "金融财经": 115, "医疗": 120, "健康": 118}
     result = SourceResult(source="虎嗅", queries=list(channels))
     endpoint = "https://api-ms-article.huxiu.com/v1/channel/pcArticleList"
@@ -662,7 +673,7 @@ def fetch_36kr_stream(
     }
 
 
-def test_36kr(search_day: date) -> SourceResult:
+def collect_36kr(search_day: date) -> SourceResult:
     streams = [
         (
             name,
@@ -715,7 +726,7 @@ def test_36kr(search_day: date) -> SourceResult:
     return result
 
 
-def test_jincuodao(search_day: date) -> SourceResult:
+def collect_jincuodao(search_day: date) -> SourceResult:
     queries = ["金错刀", "金错刀 新消费", "金错刀 品牌", "金错刀 零售"]
     result = SourceResult(source="金错刀", queries=queries, status="limited")
     accepted: list[dict[str, Any]] = []
@@ -759,7 +770,7 @@ def test_jincuodao(search_day: date) -> SourceResult:
     return result
 
 
-def test_tencent(search_day: date) -> SourceResult:
+def collect_tencent(search_day: date) -> SourceResult:
     queries = ["食品饮料", "餐饮连锁", "零售百货", "美妆日化", "服装品牌", "医药药店"]
     result = SourceResult(
         source="腾讯新闻 CLI",
@@ -932,8 +943,8 @@ def render_html(payload: dict[str, Any]) -> str:
     details: list[str] = []
     for result in payload["results"]:
         window_label = f"{result['window_days']}天"
-        badge = "完整" if result["coverage_complete"] else "受限"
-        badge_class = "ok" if result["coverage_complete"] else "warn"
+        badge = {"complete": "完整", "limited": "受限", "incomplete": "未完成"}[result["coverage_status"]]
+        badge_class = "ok" if result["coverage_status"] == "complete" else "warn"
         rows.append(
             "<tr>"
             f"<td>{html.escape(result['source'])}</td><td>{html.escape(result['status'])}</td>"
@@ -965,12 +976,12 @@ def render_html(payload: dict[str, Any]) -> str:
 
 async def run(search_day: date) -> dict[str, Any]:
     tests = (
-        ("界面新闻", test_jiemian), ("澎湃新闻", test_thepaper), ("虎嗅", test_huxiu),
-        ("36氪", test_36kr), ("金错刀", test_jincuodao),
-        ("腾讯新闻 CLI", test_tencent),
+        (REQUIRED_SOURCES[0], collect_jiemian), (REQUIRED_SOURCES[1], collect_thepaper),
+        (REQUIRED_SOURCES[2], collect_huxiu), (REQUIRED_SOURCES[3], collect_36kr),
+        (REQUIRED_SOURCES[4], collect_jincuodao), (REQUIRED_SOURCES[5], collect_tencent),
     )
     results = await asyncio.gather(*(
-        asyncio.to_thread(timed_test, source, function, search_day) for source, function in tests
+        asyncio.to_thread(collect_timed, source, function, search_day) for source, function in tests
     ))
     for result in results:
         if result.window_start is None:

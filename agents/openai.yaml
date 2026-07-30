@@ -1,4 +1,4 @@
 interface:
-  display_name: "网易财经自动选题运营"
-  short_description: "百条新闻先分流，再按资讯小稿、中深度或深度生成Word"
-  default_prompt: "使用 $netease-finance-topic-ops 完成今日选题：先执行A/B/C/D价值分流，再标注资讯小稿、资讯中深度或深度稿件及周期，最终选择0至4条生成Word。"
+  display_name: "网易财经固定选题流水线"
+  short_description: "固定六源采集、DeepSeek审核、候选补证与全套交付"
+  default_prompt: "使用 $netease-finance-topic-ops 按固定六源采集、DeepSeek语义审核、价值分流、候选补证、网易查重、0至4题、SQLite/Excel/Word、验证和网页匹配的唯一生产链完成今日选题。"

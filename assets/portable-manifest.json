@@ -13,6 +13,11 @@
       "name": "Tencent News API Key",
       "storage": "official tencent-news-cli credential store",
       "provider": "Tencent News"
+    },
+    {
+      "name": "DEEPSEEK_API_KEY",
+      "storage": "process environment or user config outside the repository",
+      "provider": "DeepSeek"
     }
   ],
   "codex_runtime_components": [

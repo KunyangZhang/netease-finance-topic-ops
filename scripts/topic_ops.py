@@ -367,12 +367,10 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
             "screened_at": screened_at,
         })
         unique[normalize_url(item.get("url"))] = enriched
-    channels = {str(item.get("channel", "")).strip().lower() for item in unique.values()}
-    has_web_search = "web_search" in channels
-    has_tencent_news = "tencent_news_cli" in channels or "tencent_news" in channels
-    web_material_count = sum(str(item.get("channel", "")).strip().lower() == "web_search" for item in unique.values())
     tencent_material_count = sum(
-        str(item.get("channel", "")).strip().lower() in {"tencent_news", "tencent_news_cli"}
+        str(item.get("channel", "")).strip().lower() in {
+            "tencent_news", "tencent_news_cli", "tencent_news_channel", "tencent_news_qa"
+        }
         for item in unique.values()
     )
     s_count = sum(str(item.get("grade", "")).strip().upper() == "S" for item in unique.values())
@@ -407,10 +405,8 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
         failures.append(f"存在字段不完整的审阅记录：{len(set(invalid_review_ids))}条")
     if len(unique) < 100:
         failures.append(f"语义审核后的合格资料不足100条：{len(unique)}条")
-    if not (has_web_search or has_tencent_news):
-        failures.append("未记录Web Search或腾讯新闻CLI资料")
     if missing_attempts:
-        failures.append(f"未逐站搜索：{', '.join(missing_attempts)}")
+        failures.append(f"固定六源未全部执行：{', '.join(missing_attempts)}")
     if authoritative_count < 15:
         failures.append(f"界面新闻与澎湃新闻合计不足15条：{authoritative_count}条")
     for source in AUTHORITATIVE_SOURCES:
@@ -431,7 +427,6 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
             for review in reviews_by_id.values()
         ),
         "qualified_materials": len(unique),
-        "web_search_materials": web_material_count,
         "tencent_news_materials": tencent_material_count,
         "excluded_cninfo_evidence_materials": excluded_evidence_materials,
         "s_grade_materials": s_count,
