@@ -22,7 +22,7 @@ def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def render(processed: dict, archive: dict, corrections: dict) -> str:
+def render(processed: dict, corrections: dict) -> str:
     gate = processed["search_gate"]
     evidence = processed["evidence_gate"]
     audit = processed.get("candidate_audit", {})
@@ -35,13 +35,12 @@ def render(processed: dict, archive: dict, corrections: dict) -> str:
             f"<tr><td>{index}</td><td><span class='title'>{html.escape(topic.get('company',''))}</span><br>{html.escape(topic.get('latest_event',''))}</td>"
             f"<td class='score'>{topic.get('score_total',0)}</td><td class='{css}'>{html.escape(status)}</td><td>{html.escape(reason)}</td></tr>"
         )
-    complete_archives = sum(item.get("archive_status") == "complete" for item in archive.get("sources", []))
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>扩展池选题审计</title><style>{STYLE}</style></head><body>
 <header><h1>2026年7月29日扩展池选题审计</h1><p>以2635条扩展原始资料和DeepSeek逐条审核结果为唯一语义入口，全部463条include进入候选评估，未使用关键词预筛。</p></header><main>
-<div class="metrics"><div class="metric"><strong>{gate['raw_window_materials']}</strong><span>原始资料</span></div><div class="metric"><strong>{gate['qualified_materials']}</strong><span>语义合格</span></div><div class="metric"><strong>{len(processed['topics'])}</strong><span>高潜候选</span></div><div class="metric"><strong>{evidence['s_grade_evidence']}</strong><span>S级补证</span></div><div class="metric"><strong>{sum(t['status']=='submitted' for t in processed['topics'])}</strong><span>成熟选题</span></div></div>
-<div class="links"><a class="primary" href="2026-07-29-expanded-finance-topics.docx">下载 Word</a><a class="primary" href="2026-07-29-expanded-topic-ledger.xlsx">下载 Excel</a><a href="editorial-topics.json">编辑底稿 JSON</a><a href="high-potential-candidates.json">候选 JSON</a><a href="candidate-evaluations.json">463条评估</a><a href="processed-topics.json">流程 JSON</a><a href="topic-ledger.sqlite">SQLite</a><a href="evidence/">证据目录</a></div>
+<div class="metrics"><div class="metric"><strong>{gate['raw_window_materials']}</strong><span>原始资料</span></div><div class="metric"><strong>{gate['qualified_materials']}</strong><span>语义合格</span></div><div class="metric"><strong>{len(processed['topics'])}</strong><span>高潜候选</span></div><div class="metric"><strong>{evidence['s_grade_evidence']}</strong><span>S级补证</span></div><div class="metric"><strong>{sum(t['status']=='submitted' for t in processed['topics'])}</strong><span>报送选题</span></div></div>
+<div class="links"><a class="primary" href="2026-07-29-expanded-finance-topics.docx">下载 Word</a><a class="primary" href="2026-07-29-expanded-topic-ledger.xlsx">下载 Excel</a><a href="editorial-topics.json">编辑底稿 JSON</a><a href="high-potential-candidates.json">候选 JSON</a><a href="candidate-evaluations.json">463条评估</a><a href="processed-topics.json">流程 JSON</a><a href="topic-ledger.sqlite">SQLite</a></div>
 <h2>门槛结论</h2><p><span class="ok">原始池通过</span>：{gate['reviewed_materials']}条全部审核，include {gate['qualified_materials']}条，exclude {gate['excluded_materials']}条；界面与澎湃{gate['authoritative_media_materials']}条，虎嗅、36氪与金错刀{gate['business_media_materials']}条。</p>
-<p><span class="ok">补证通过</span>：候选证据池有{evidence['s_grade_evidence']}条三日内去重S级资料，四个最终题各绑定至少一条；最终来源归档{complete_archives}/{len(archive.get('sources',[]))}完整。</p>
+<p><span class="ok">补证通过</span>：候选证据池有{evidence['s_grade_evidence']}条三日内去重S级资料，所有最终题各绑定至少一条可直接引用的原文链接；最终数量允许为0至4条。</p>
 <p><span class="ok">来源规范化</span>：{len(corrections.get('corrections',[]))}条36氪快讯按摘要明确署名归回实际来源，只修正渠道元数据，未改变DeepSeek的decision、industry、grade或reason。</p>
 <p><span class="limited">查重限制</span>：网易财经和网易号外公开检索未返回同题，不等同于证明内容不存在；公众号后台无授权，记为not_checked。</p>
 <h2>候选处置</h2><div class="table-wrap"><table><thead><tr><th>排序</th><th>公司与事件</th><th>评分</th><th>处置</th><th>理由</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
@@ -52,13 +51,12 @@ def render(processed: dict, archive: dict, corrections: dict) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processed", required=True)
-    parser.add_argument("--archive", required=True)
     parser.add_argument("--corrections", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(render(load(Path(args.processed)), load(Path(args.archive)), load(Path(args.corrections))), encoding="utf-8")
+    output.write_text(render(load(Path(args.processed)), load(Path(args.corrections))), encoding="utf-8")
 
 
 if __name__ == "__main__":

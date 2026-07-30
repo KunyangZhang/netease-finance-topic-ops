@@ -38,10 +38,10 @@ def render_audit(processed: dict, candidates: dict, deepseek: dict) -> str:
     audit = processed.get("candidate_audit", {})
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>选题审计</title><style>{STYLE}</style></head><body>
 <header><h1>2026年7月29日选题审计</h1><p>从正式原始池和 DeepSeek 逐条语义审核结果继续生成，未使用关键词预筛决定候选。</p></header><main>
-<div class="metrics"><div class="metric"><strong>{gate['raw_window_materials']}</strong><span>原始资料</span></div><div class="metric"><strong>{gate['qualified_materials']}</strong><span>语义合格</span></div><div class="metric"><strong>{len(candidates['candidates'])}</strong><span>高潜候选</span></div><div class="metric"><strong>{evidence['s_grade_evidence']}</strong><span>S级补证</span></div><div class="metric"><strong>{sum(t['status']=='submitted' for t in processed['topics'])}</strong><span>成熟选题</span></div></div>
+<div class="metrics"><div class="metric"><strong>{gate['raw_window_materials']}</strong><span>原始资料</span></div><div class="metric"><strong>{gate['qualified_materials']}</strong><span>语义合格</span></div><div class="metric"><strong>{len(candidates['candidates'])}</strong><span>高潜候选</span></div><div class="metric"><strong>{evidence['s_grade_evidence']}</strong><span>S级补证</span></div><div class="metric"><strong>{sum(t['status']=='submitted' for t in processed['topics'])}</strong><span>报送选题</span></div></div>
 <div class="links"><a href="/">返回首页</a><a href="/high-potential-candidates.json">候选 JSON</a><a href="/deepseek-final-audit.json">DeepSeek 审计</a><a href="/processed-topics.json">完整流程 JSON</a></div>
 <h2>门槛结论</h2><p><span class="ok">原始池通过</span>：812 条全部审核，include {deepseek['include_count']} 条，exclude {deepseek['exclude_count']} 条；界面与澎湃 {gate['authoritative_media_materials']} 条，虎嗅、36氪与金错刀 {gate['business_media_materials']} 条。</p>
-<p><span class="ok">候选补证通过</span>：S级资料按规范化 URL 去重 {evidence['s_grade_evidence']} 条，4 条成熟选题各自绑定至少1条可直接引用的S级资料。</p>
+<p><span class="ok">候选补证通过</span>：S级资料按规范化 URL 去重 {evidence['s_grade_evidence']} 条，{sum(t['status']=='submitted' for t in processed['topics'])}条报送选题各自绑定至少1条可直接引用的S级资料；最终数量允许为0至4条。</p>
 <p><span class="limited">查重限制</span>：{html.escape(audit.get('netease_search',{}).get('limitation',''))}；{html.escape(audit.get('wechat_backend',{}).get('limitation',''))}。</p>
 <h2>候选处置</h2><div class="table-wrap"><table><thead><tr><th>排序</th><th>公司与事件</th><th>评分</th><th>S级</th><th>处置</th><th>理由</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 </main></body></html>"""

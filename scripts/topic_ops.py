@@ -89,6 +89,18 @@ CREATE INDEX IF NOT EXISTS idx_topics_company ON topics(company);
 CREATE INDEX IF NOT EXISTS idx_topics_status ON topics(status);
 CREATE TABLE IF NOT EXISTS topic_editorial (
   topic_id TEXT PRIMARY KEY REFERENCES topics(topic_id) ON DELETE CASCADE,
+  article_type TEXT,
+  article_class TEXT,
+  article_class_label TEXT,
+  writing_cycle TEXT,
+  section_plan TEXT,
+  story_route TEXT,
+  selection_gate_json TEXT NOT NULL DEFAULT '{}',
+  quick_news_gate_json TEXT NOT NULL DEFAULT '{}',
+  five_question_answers_json TEXT NOT NULL DEFAULT '[]',
+  selection_reason TEXT,
+  research_coverage_json TEXT NOT NULL DEFAULT '[]',
+  research_questions_json TEXT NOT NULL DEFAULT '[]',
   core_question TEXT,
   thesis TEXT,
   main_number TEXT,
@@ -110,6 +122,12 @@ CREATE TABLE IF NOT EXISTS sources (
   document_no TEXT,
   cross_verified INTEGER NOT NULL DEFAULT 0,
   directly_citable INTEGER NOT NULL DEFAULT 0,
+  material_layers_json TEXT NOT NULL DEFAULT '[]',
+  source_role TEXT,
+  source_use TEXT,
+  relevance_note TEXT,
+  period_label TEXT,
+  is_current_trigger INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   UNIQUE(url, title)
 );
@@ -214,7 +232,9 @@ def parse_date(value: Any) -> date | None:
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
         return date.fromisoformat(raw)
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        iso_value = raw.replace("Z", "+00:00")
+        iso_value = re.sub(r"(T|\s)(\d):(\d{2}:\d{2})", r"\g<1>0\2:\3", iso_value)
+        parsed = datetime.fromisoformat(iso_value)
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=SHANGHAI)
         return parsed.astimezone(SHANGHAI).date()
@@ -462,10 +482,13 @@ def score_topic(topic: dict[str, Any]) -> tuple[dict[str, int], int]:
 def source_gate(sources: list[dict[str, Any]], search_day: date) -> tuple[bool, str]:
     if not sources:
         return False, "没有绑定信源"
-    stale = [s.get("source_id") or s.get("url") or "未命名信源" for s in sources if not in_three_day_window(s.get("published_at"), search_day)]
-    if stale:
-        return False, f"存在发布时间缺失或不在三天窗口内的信源：{', '.join(map(str, stale))}"
-    has_s = any(str(s.get("grade", "")).upper() == "S" and s.get("directly_citable") for s in sources)
+    has_s = any(
+        str(source.get("grade", "")).upper() == "S"
+        and source.get("directly_citable")
+        and in_three_day_window(source.get("published_at"), search_day)
+        and source.get("is_current_trigger", True)
+        for source in sources
+    )
     if not has_s:
         return False, "缺少三天窗口内且可直接引用的S级信源"
     return True, ""
@@ -503,6 +526,36 @@ def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    source_columns = {row["name"] for row in conn.execute("PRAGMA table_info(sources)")}
+    migrations = {
+        "material_layers_json": "TEXT NOT NULL DEFAULT '[]'",
+        "source_role": "TEXT",
+        "source_use": "TEXT",
+        "relevance_note": "TEXT",
+        "period_label": "TEXT",
+        "is_current_trigger": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for column, declaration in migrations.items():
+        if column not in source_columns:
+            conn.execute(f"ALTER TABLE sources ADD COLUMN {column} {declaration}")
+    editorial_columns = {row["name"] for row in conn.execute("PRAGMA table_info(topic_editorial)")}
+    editorial_migrations = {
+        "article_type": "TEXT",
+        "article_class": "TEXT",
+        "article_class_label": "TEXT",
+        "writing_cycle": "TEXT",
+        "section_plan": "TEXT",
+        "story_route": "TEXT",
+        "selection_gate_json": "TEXT NOT NULL DEFAULT '{}'",
+        "quick_news_gate_json": "TEXT NOT NULL DEFAULT '{}'",
+        "five_question_answers_json": "TEXT NOT NULL DEFAULT '[]'",
+        "selection_reason": "TEXT",
+        "research_coverage_json": "TEXT NOT NULL DEFAULT '[]'",
+        "research_questions_json": "TEXT NOT NULL DEFAULT '[]'",
+    }
+    for column, declaration in editorial_migrations.items():
+        if column not in editorial_columns:
+            conn.execute(f"ALTER TABLE topic_editorial ADD COLUMN {column} {declaration}")
     return conn
 
 
@@ -539,6 +592,7 @@ def ingest(args: argparse.Namespace) -> None:
     stamp = now_iso()
     normalized: list[dict[str, Any]] = []
     with conn:
+        conn.execute("DELETE FROM search_logs WHERE search_date=?", (search_day.isoformat(),))
         for log in payload.get("searches", []):
             queries = log.get("queries")
             query = log.get("query") or (" | ".join(map(str, queries)) if isinstance(queries, list) else "")
@@ -649,13 +703,26 @@ def ingest(args: argparse.Namespace) -> None:
                   score_total=excluded.score_total,sections_json=excluded.sections_json,updated_at=excluded.updated_at
             """, vals)
             conn.execute(
-                """INSERT INTO topic_editorial(topic_id,core_question,thesis,main_number,news_trigger_json,outline_json,updated_at)
-                   VALUES(?,?,?,?,?,?,?)
-                   ON CONFLICT(topic_id) DO UPDATE SET core_question=excluded.core_question,thesis=excluded.thesis,
+                """INSERT INTO topic_editorial(topic_id,article_type,article_class,article_class_label,writing_cycle,section_plan,story_route,selection_gate_json,quick_news_gate_json,five_question_answers_json,selection_reason,research_coverage_json,research_questions_json,core_question,thesis,main_number,news_trigger_json,outline_json,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(topic_id) DO UPDATE SET article_type=excluded.article_type,article_class=excluded.article_class,
+                     article_class_label=excluded.article_class_label,writing_cycle=excluded.writing_cycle,section_plan=excluded.section_plan,
+                     story_route=excluded.story_route,selection_gate_json=excluded.selection_gate_json,quick_news_gate_json=excluded.quick_news_gate_json,
+                     five_question_answers_json=excluded.five_question_answers_json,
+                     selection_reason=excluded.selection_reason,research_coverage_json=excluded.research_coverage_json,research_questions_json=excluded.research_questions_json,
+                     core_question=excluded.core_question,thesis=excluded.thesis,
                      main_number=excluded.main_number,news_trigger_json=excluded.news_trigger_json,
                      outline_json=excluded.outline_json,updated_at=excluded.updated_at""",
                 (
-                    topic["topic_id"], topic.get("core_question"), topic.get("thesis"), topic.get("main_number"),
+                    topic["topic_id"], topic.get("article_type"), topic.get("article_class"),
+                    topic.get("article_class_label"), topic.get("writing_cycle"), topic.get("section_plan"),
+                    topic.get("story_route"),
+                    json.dumps(topic.get("selection_gate", {}), ensure_ascii=False),
+                    json.dumps(topic.get("quick_news_gate", {}), ensure_ascii=False),
+                    json.dumps(topic.get("five_question_answers", []), ensure_ascii=False), topic.get("selection_reason"),
+                    json.dumps(topic.get("research_coverage", []), ensure_ascii=False),
+                    json.dumps(topic.get("research_questions", []), ensure_ascii=False),
+                    topic.get("core_question"), topic.get("thesis"), topic.get("main_number"),
                     json.dumps(topic.get("news_trigger", []), ensure_ascii=False),
                     json.dumps(topic.get("outline", []), ensure_ascii=False), stamp,
                 ),
@@ -667,12 +734,21 @@ def ingest(args: argparse.Namespace) -> None:
             for idx, src in enumerate(sources, 1):
                 source_id = src.get("source_id") or hashlib.sha256((src.get("url", "") + src.get("title", "")).encode("utf-8")).hexdigest()[:16]
                 conn.execute("""
-                    INSERT INTO sources VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    INSERT INTO sources(
+                      source_id,name,source_type,grade,title,url,published_at,accessed_at,
+                      supports,quote_text,document_no,cross_verified,directly_citable,
+                      material_layers_json,source_role,source_use,relevance_note,period_label,is_current_trigger,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(source_id) DO UPDATE SET name=excluded.name,source_type=excluded.source_type,grade=excluded.grade,title=excluded.title,
                     url=excluded.url,published_at=excluded.published_at,accessed_at=excluded.accessed_at,supports=excluded.supports,
-                    quote_text=excluded.quote_text,document_no=excluded.document_no,cross_verified=excluded.cross_verified,directly_citable=excluded.directly_citable
+                    quote_text=excluded.quote_text,document_no=excluded.document_no,cross_verified=excluded.cross_verified,directly_citable=excluded.directly_citable,
+                    material_layers_json=excluded.material_layers_json,source_role=excluded.source_role,
+                    source_use=excluded.source_use,relevance_note=excluded.relevance_note,
+                    period_label=excluded.period_label,is_current_trigger=excluded.is_current_trigger
                 """, (source_id, src.get("name", "未知来源"), src.get("type"), str(src.get("grade", "C")).upper(), src.get("title", "未命名原文"), src.get("url", ""),
-                      src.get("published_at"), src.get("accessed_at", stamp), src.get("supports"), src.get("quote"), src.get("document_no"), bool(src.get("cross_verified")), bool(src.get("directly_citable")), stamp))
+                      src.get("published_at"), src.get("accessed_at", stamp), src.get("supports"), src.get("quote"), src.get("document_no"), bool(src.get("cross_verified")), bool(src.get("directly_citable")),
+                      json.dumps(src.get("material_layers", []), ensure_ascii=False), src.get("source_role"), src.get("source_use"), src.get("relevance_note"),
+                      src.get("period_label"), bool(src.get("is_current_trigger")), stamp))
                 conn.execute("INSERT OR IGNORE INTO topic_sources(topic_id,source_id) VALUES(?,?)", (topic["topic_id"], source_id))
                 src["source_id"] = source_id
             topic.update({"status": status, "fingerprint": fingerprint, "similarity": round(similarity, 4), "similar_topic_id": dup_id, "scores": scores, "score_total": total})
@@ -696,7 +772,9 @@ def ingest(args: argparse.Namespace) -> None:
 def export_ledger(args: argparse.Namespace) -> None:
     conn = connect(Path(args.db))
     topic_rows = [dict(r) for r in conn.execute(
-        """SELECT t.*,e.core_question,e.thesis,e.main_number,e.news_trigger_json,e.outline_json
+        """SELECT t.*,e.article_type,e.article_class,e.article_class_label,e.writing_cycle,e.section_plan,
+                  e.story_route,e.selection_gate_json,e.quick_news_gate_json,e.five_question_answers_json,e.selection_reason,
+                  e.research_coverage_json,e.research_questions_json,e.core_question,e.thesis,e.main_number,e.news_trigger_json,e.outline_json
            FROM topics t LEFT JOIN topic_editorial e ON e.topic_id=t.topic_id
            ORDER BY t.discovered_date DESC,t.score_total DESC,t.topic_id"""
     )]

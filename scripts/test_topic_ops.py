@@ -66,6 +66,26 @@ class GateTests(unittest.TestCase):
         topics[0]["sources"].append(source(19))
         self.assertTrue(topic_ops.candidate_evidence_gate(topics, date(2026, 7, 29))["ready"])
 
+    def test_historical_financials_are_allowed_with_a_current_core_source(self) -> None:
+        sources = [
+            {
+                "url": "https://official.example.com/current.pdf",
+                "published_at": "2026-07-29",
+                "grade": "S",
+                "directly_citable": True,
+                "is_current_trigger": True,
+            },
+            {
+                "url": "https://official.example.com/annual-2025.pdf",
+                "published_at": "2026-03-30",
+                "grade": "S",
+                "directly_citable": True,
+                "is_current_trigger": False,
+            },
+        ]
+        ready, reason = topic_ops.source_gate(sources, date(2026, 7, 29))
+        self.assertTrue(ready, reason)
+
 
 if __name__ == "__main__":
     unittest.main()

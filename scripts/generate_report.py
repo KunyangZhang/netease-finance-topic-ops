@@ -14,6 +14,28 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 FINAL_STATUSES = {"submitted", "approved"}
+REQUIRED_LAYERS = {
+    "newsflash": {"event_documents"},
+    "company_deep_dive": {"event_documents"},
+    "industry_feature": {"event_documents", "industry_data"},
+}
+ARTICLE_CLASSES = {
+    "information_feature": {
+        "label": "资讯-中深度/深度资讯",
+        "cycle": "1-2天",
+        "section_plan": "围绕主线按需组织",
+    },
+    "information_brief": {
+        "label": "资讯-小稿件",
+        "cycle": "1-2小时",
+        "section_plan": "围绕主线按需组织",
+    },
+    "deep_feature": {
+        "label": "深度稿件",
+        "cycle": "约1周",
+        "section_plan": "围绕主线按需组织",
+    },
+}
 
 
 def set_font(run, name="宋体", size=11, bold=False) -> None:
@@ -71,8 +93,7 @@ def source_text(source: dict) -> str:
     accessed = chinese_date(source.get("accessed_at", ""), "抓取日期未注明")
     document_no = display_document_no(source.get("document_no", ""))
     doc_no = f"，{document_no}" if document_no else ""
-    grade = str(source.get("grade", "C")).upper()
-    return f"【{grade}】{source.get('name', '未知来源')}：《{source.get('title', '未命名原文')}》{doc_no}，{pub}，{source.get('url', '')}（抓取日期：{accessed}）"
+    return f"{source.get('name', '未知来源')}：《{source.get('title', '未命名原文')}》{doc_no}，{pub}，{source.get('url', '')}（抓取日期：{accessed}）"
 
 
 def format_body(paragraph, *, line_spacing: float = 1.15) -> None:
@@ -85,13 +106,83 @@ def format_body(paragraph, *, line_spacing: float = 1.15) -> None:
 
 def validate_topic(topic: dict) -> None:
     topic_id = str(topic.get("topic_id", "未命名选题"))
+    story_route = str(topic.get("story_route") or "").strip()
+    gate = topic.get("selection_gate") or {}
+    quick_gate = topic.get("quick_news_gate") or {}
+    answers = [str(value).strip() for value in topic.get("five_question_answers", [])]
+    if story_route not in {"A_company", "B_industry_case", "C_newsflash"}:
+        raise ValueError(f"{topic_id} is not routed to a publishable story class")
     title = str(topic.get("suggested_title", ""))
     if not title:
         raise ValueError(f"{topic_id} missing suggested_title")
     sources = {source.get("source_id"): source for source in topic.get("sources", [])}
+    article_type = str(topic.get("article_type") or "").strip()
+    if article_type not in REQUIRED_LAYERS:
+        raise ValueError(f"{topic_id} missing or invalid article_type")
+    if story_route == "B_industry_case" and article_type != "industry_feature":
+        raise ValueError(f"{topic_id} industry route must be a combined industry feature")
+    article_class = str(topic.get("article_class") or "").strip()
+    class_spec = ARTICLE_CLASSES.get(article_class)
+    if class_spec is None:
+        raise ValueError(f"{topic_id} missing or invalid article_class")
+    for field, expected in (
+        ("article_class_label", class_spec["label"]),
+        ("writing_cycle", class_spec["cycle"]),
+        ("section_plan", class_spec["section_plan"]),
+    ):
+        if str(topic.get(field) or "").strip() != expected:
+            raise ValueError(f"{topic_id} has invalid {field} for {article_class}")
+    if story_route == "C_newsflash":
+        if article_type != "newsflash" or article_class != "information_brief":
+            raise ValueError(f"{topic_id} C route must be an information brief")
+        required_quick_checks = {
+            "recent_trigger", "current_primary_source", "facts_verified",
+            "stands_without_speculation", "fits_one_to_two_hours", "passed",
+        }
+        if not all(quick_gate.get(key) is True for key in required_quick_checks):
+            raise ValueError(f"{topic_id} did not pass the quick-news gate")
+    else:
+        if article_class not in {"information_feature", "deep_feature"}:
+            raise ValueError(f"{topic_id} deep route has an invalid article class")
+        if not gate.get("passed") or not gate.get("substantive_consequence") or not gate.get("non_routine_conflict"):
+            raise ValueError(f"{topic_id} did not pass the story value gate")
+        if float(gate.get("evidence_support_pct") or 0) < 70:
+            raise ValueError(f"{topic_id} has less than 70 percent evidence support")
+        if len(answers) != 5 or sum(bool(value) for value in answers) < 4:
+            raise ValueError(f"{topic_id} did not answer at least four of the five value questions")
+    declared_layers = {str(value) for value in topic.get("research_coverage", [])}
+    source_layers = {
+        str(layer)
+        for source in sources.values()
+        for layer in source.get("material_layers", [])
+    }
+    required_layers = REQUIRED_LAYERS[article_type]
+    missing_declared = required_layers - declared_layers
+    missing_sources = required_layers - source_layers
+    if missing_declared or missing_sources:
+        missing = sorted(missing_declared | missing_sources)
+        raise ValueError(f"{topic_id} missing research layers: {', '.join(missing)}")
+    current_core = [
+        source for source in sources.values()
+        if source.get("is_current_trigger")
+        and str(source.get("grade", "")).upper() == "S"
+        and source.get("directly_citable", True)
+    ]
+    if not current_core:
+        raise ValueError(f"{topic_id} missing current S-grade event document")
+    questions = [str(value).strip() for value in topic.get("research_questions", []) if str(value).strip()]
+    if article_class == "information_brief":
+        if not 1 <= len(questions) <= 2:
+            raise ValueError(f"{topic_id} brief requires one or two reporting questions")
+    elif not 2 <= len(questions) <= 4:
+        raise ValueError(f"{topic_id} requires two to four mainline research questions")
     sections = topic.get("sections", [])
-    if not 2 <= len(sections) <= 3:
-        raise ValueError(f"{topic_id} must contain two or three sections")
+    if not sections:
+        raise ValueError(f"{topic_id} must contain a mainline-driven section structure")
+    used_source_ids = set()
+    for trigger in topic.get("news_trigger", []):
+        if isinstance(trigger, dict):
+            used_source_ids.update(str(value) for value in trigger.get("source_ids", []))
     for section_item in sections:
         for point in section_item.get("points", []):
             for fact_idx, fact in enumerate(point.get("facts", [])):
@@ -99,14 +190,32 @@ def validate_topic(topic: dict) -> None:
             for source_id in point.get("source_ids", []):
                 if source_id not in sources:
                     raise ValueError(f"unknown source_id {source_id} in {topic_id}")
+                used_source_ids.add(str(source_id))
+    unused = set(sources) - used_source_ids
+    if unused:
+        raise ValueError(f"{topic_id} contains sources not used by the mainline: {', '.join(sorted(unused))}")
+    source_uses = set()
+    for source_id in used_source_ids:
+        source = sources.get(source_id)
+        if source is None:
+            raise ValueError(f"unknown source_id {source_id} in {topic_id}")
+        source_use = str(source.get("source_use") or "").strip()
+        relevance_note = str(source.get("relevance_note") or "").strip()
+        if source_use not in {"result", "explanation", "test"} or not relevance_note:
+            raise ValueError(f"{topic_id}.{source_id} missing mainline source use or relevance note")
+        source_uses.add(source_use)
+    if "result" not in source_uses:
+        raise ValueError(f"{topic_id} has no source proving the event result")
+    if article_class != "information_brief" and not source_uses.intersection({"explanation", "test"}):
+        raise ValueError(f"{topic_id} has no source explaining or testing the mainline")
 
 
 def completion_failures(payload: dict, topic_count: int, skipped: list[str]) -> list[str]:
     gate = payload.get("search_gate") or {}
     failures = [str(item) for item in gate.get("failures", []) if str(item).strip()]
-    if topic_count < 4:
-        failures.append(f"成功选题不足4条：{topic_count}条")
     failures.extend(f"选题格式不合格：{reason}" for reason in skipped)
+    if topic_count > 4:
+        failures.append(f"报送选题超过4条：{topic_count}条")
     return failures
 
 
@@ -143,7 +252,7 @@ def build(args: argparse.Namespace) -> None:
     set_font(status.add_run("达标" if not failures else "未达标"))
     summary = doc.add_paragraph()
     set_font(summary.add_run("实际结果："), bold=True)
-    set_font(summary.add_run(f"形成{len(topics)}条成功选题"))
+    set_font(summary.add_run(f"形成{len(topics)}条报送选题"))
     if failures:
         reason = doc.add_paragraph()
         set_font(reason.add_run("未达标原因："), bold=True)
@@ -153,7 +262,7 @@ def build(args: argparse.Namespace) -> None:
     if not topics:
         empty = doc.add_paragraph()
         format_body(empty)
-        set_font(empty.add_run("本次未形成符合全部门槛的成功选题。"))
+        set_font(empty.add_run("本批材料没有达到网易财经报送标准的选题。"))
 
     for topic_no, topic in enumerate(topics, 1):
         if topic_no > 1:
@@ -162,6 +271,14 @@ def build(args: argparse.Namespace) -> None:
         format_body(paragraph)
         paragraph.paragraph_format.space_after = Pt(6)
         set_font(paragraph.add_run(topic["suggested_title"]), size=14, bold=True)
+        meta = doc.add_paragraph()
+        format_body(meta)
+        set_font(meta.add_run("稿件类型："), size=10.5, bold=True)
+        set_font(meta.add_run(str(topic["article_class_label"])), size=10.5)
+        set_font(meta.add_run("｜建议周期："), size=10.5, bold=True)
+        set_font(meta.add_run(str(topic["writing_cycle"])), size=10.5)
+        set_font(meta.add_run("｜结构："), size=10.5, bold=True)
+        set_font(meta.add_run(str(topic["section_plan"])), size=10.5)
         sources = {source.get("source_id"): source for source in topic.get("sources", [])}
         triggers = topic.get("news_trigger") or [
             value for value in (topic.get("latest_event"), topic.get("increment"), topic.get("thesis"))
@@ -215,7 +332,8 @@ def build(args: argparse.Namespace) -> None:
         if outline:
             paragraph = doc.add_paragraph()
             format_body(paragraph)
-            set_font(paragraph.add_run("提纲："), size=11, bold=True)
+            outline_label = "写稿要点：" if topic.get("article_class") == "information_brief" else "提纲："
+            set_font(paragraph.add_run(outline_label), size=11, bold=True)
             for item in outline[:3]:
                 paragraph = doc.add_paragraph()
                 format_body(paragraph)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -13,6 +14,16 @@ from xml.etree import ElementTree as ET
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REQUIRED_SHEETS = {"每日选题", "信息来源", "历史去重库", "配置与词表"}
+REQUIRED_LAYERS = {
+    "newsflash": {"event_documents"},
+    "company_deep_dive": {"event_documents"},
+    "industry_feature": {"event_documents", "industry_data"},
+}
+ARTICLE_CLASSES = {
+    "information_feature": ("资讯-中深度/深度资讯", "1-2天", "围绕主线按需组织"),
+    "information_brief": ("资讯-小稿件", "1-2小时", "围绕主线按需组织"),
+    "deep_feature": ("深度稿件", "约1周", "围绕主线按需组织"),
+}
 
 
 def validate_db(path: Path) -> dict:
@@ -49,8 +60,9 @@ def validate_db(path: Path) -> dict:
         """SELECT COUNT(DISTINCT s.url) FROM sources s
            JOIN topic_sources ts ON ts.source_id=s.source_id
            JOIN topics t ON t.topic_id=ts.topic_id
-           WHERE t.discovered_date=? AND upper(s.grade)='S' AND s.directly_citable=1""",
-        (report_date,),
+           WHERE t.discovered_date=? AND upper(s.grade)='S' AND s.directly_citable=1
+             AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)""",
+        (report_date, report_date, report_date),
     ).fetchone()[0] if report_date else 0
     final_without_s = conn.execute(
         """SELECT COUNT(*) FROM topics t
@@ -58,20 +70,93 @@ def validate_db(path: Path) -> dict:
              AND NOT EXISTS (
                SELECT 1 FROM topic_sources ts JOIN sources s ON s.source_id=ts.source_id
                WHERE ts.topic_id=t.topic_id AND upper(s.grade)='S' AND s.directly_citable=1
+                 AND s.is_current_trigger=1
+                 AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)
              )""",
-        (report_date,),
+        (report_date, report_date, report_date),
     ).fetchone()[0] if report_date else 0
-    if orphan_count or final_without_s:
+    coverage_violations = []
+    final_rows = conn.execute(
+        """SELECT t.topic_id,e.article_type,e.article_class,e.article_class_label,e.writing_cycle,e.section_plan,
+                  e.story_route,e.selection_gate_json,e.quick_news_gate_json,e.five_question_answers_json,
+                  e.research_coverage_json,e.research_questions_json
+           FROM topics t LEFT JOIN topic_editorial e ON e.topic_id=t.topic_id
+           WHERE t.status IN ('submitted','approved') AND t.discovered_date=?""",
+        (report_date,),
+    ).fetchall() if report_date else []
+    for (topic_id, article_type, article_class, article_class_label, writing_cycle, section_plan,
+         story_route, gate_json, quick_gate_json, answers_json, coverage_json, questions_json) in final_rows:
+        required = REQUIRED_LAYERS.get(article_type or "")
+        declared = set(json.loads(coverage_json or "[]"))
+        source_rows = conn.execute(
+            """SELECT material_layers_json,source_role,source_use,relevance_note FROM sources s
+               JOIN topic_sources ts ON ts.source_id=s.source_id WHERE ts.topic_id=?""",
+            (topic_id,),
+        ).fetchall()
+        source_layers = {
+            layer for layers_json, _, _, _ in source_rows for layer in json.loads(layers_json or "[]")
+        }
+        errors = []
+        gate = json.loads(gate_json or "{}")
+        answers = [value for value in json.loads(answers_json or "[]") if str(value).strip()]
+        quick_gate = json.loads(quick_gate_json or "{}")
+        class_spec = ARTICLE_CLASSES.get(article_class or "")
+        if class_spec is None:
+            errors.append("稿件形态缺失或无效")
+        elif (article_class_label, writing_cycle, section_plan) != class_spec:
+            errors.append("稿件形态标签、周期或板块计划不匹配")
+        if story_route == "C_newsflash":
+            quick_checks = {
+                "recent_trigger", "current_primary_source", "facts_verified",
+                "stands_without_speculation", "fits_one_to_two_hours", "passed",
+            }
+            if article_type != "newsflash" or article_class != "information_brief":
+                errors.append("C类未标记为资讯小稿")
+            if not all(quick_gate.get(key) is True for key in quick_checks):
+                errors.append("未通过快讯门槛")
+        elif story_route in {"A_company", "B_industry_case"}:
+            if article_class not in {"information_feature", "deep_feature"}:
+                errors.append("A/B类稿件形态错误")
+            if not gate.get("passed") or not gate.get("substantive_consequence") or not gate.get("non_routine_conflict"):
+                errors.append("未通过选题价值门槛")
+            if float(gate.get("evidence_support_pct") or 0) < 70:
+                errors.append("核心判断证据支持不足70%")
+            if len(answers) < 4:
+                errors.append("五问测试明确回答不足4项")
+        else:
+            errors.append("分流不是可报送的A/B/C类")
+        if required is None:
+            errors.append("稿件类型缺失或无效")
+        else:
+            missing = required - declared | required - source_layers
+            if missing:
+                errors.append(f"资料层缺失:{','.join(sorted(missing))}")
+        questions = [value for value in json.loads(questions_json or "[]") if str(value).strip()]
+        if article_class == "information_brief":
+            if not 1 <= len(questions) <= 2:
+                errors.append("小稿问题数量必须为1至2个")
+        elif not 2 <= len(questions) <= 4:
+            errors.append("证据问题数量必须为2至4个")
+        invalid_sources = [
+            role or "未命名来源"
+            for _, role, source_use, relevance_note in source_rows
+            if source_use not in {"result", "explanation", "test"} or not str(relevance_note or "").strip()
+        ]
+        if invalid_sources:
+            errors.append(f"来源缺少主线用途:{','.join(invalid_sources)}")
+        if errors:
+            coverage_violations.append(f"{topic_id}({'；'.join(errors)})")
+    if orphan_count or final_without_s or coverage_violations:
         raise ValueError(
-            f"SQLite integrity failed: orphans={orphan_count}, final_without_s={final_without_s}"
+            "SQLite integrity failed: "
+            f"orphans={orphan_count}, final_without_s={final_without_s}, "
+            f"coverage_violations={coverage_violations}"
         )
     failures = []
     if material_count < 100:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
     if web_count == 0 and tencent_count == 0:
         failures.append("未记录Web Search或腾讯新闻CLI资料")
-    if final_count < 4:
-        failures.append(f"成功选题不足4条：{final_count}条")
     if s_evidence_count < 20:
         failures.append(f"候选补证后的S级资料不足20条：{s_evidence_count}条")
     return {
@@ -86,6 +171,7 @@ def validate_db(path: Path) -> dict:
         "s_grade_materials": s_material_count,
         "s_grade_evidence": s_evidence_count,
         "final_without_s": final_without_s,
+        "coverage_violations": coverage_violations,
         "complete": not failures,
         "failures": failures,
     }
@@ -133,9 +219,18 @@ def validate_docx(path: Path) -> dict:
         source_index = len(paragraphs) - 1 - paragraphs[::-1].index(source_heading)
         if source_index >= len(paragraphs) - 1:
             raise ValueError("DOCX major sources section has no content")
+        source_text = "".join(paragraphs[source_index + 1:])
+        if re.search(r"【[SABCD]】", source_text):
+            raise ValueError("DOCX source list exposes internal source grades")
         document_text = "".join(paragraphs)
         if "完成状态：" not in document_text or "实际结果：" not in document_text:
             raise ValueError("DOCX does not report completion status and actual result")
+        topic_match = re.search(r"形成(\d+)条报送选题", document_text)
+        classified_count = sum(paragraph.startswith("稿件类型：") for paragraph in paragraphs)
+        if topic_match and classified_count != int(topic_match.group(1)):
+            raise ValueError(
+                f"DOCX article classifications do not match topic count: {classified_count}/{topic_match.group(1)}"
+            )
         fact_count = 0
         native_bullets = 0
         hyphen_items = 0
@@ -158,7 +253,11 @@ def validate_docx(path: Path) -> dict:
                     raise ValueError(f"invalid fact conclusion: {conclusion}")
         if native_bullets:
             raise ValueError(f"DOCX contains native bullet paragraphs: {native_bullets}")
-        if fact_count == 0:
+        zero_topic_report = (
+            "形成0条报送选题" in document_text
+            and "本批材料没有达到网易财经报送标准的选题。" in document_text
+        )
+        if fact_count == 0 and "资讯-小稿件" not in document_text and not zero_topic_report:
             raise ValueError("DOCX has no '- conclusion: data' fact paragraphs")
     return {
         "exists": True,
@@ -169,6 +268,7 @@ def validate_docx(path: Path) -> dict:
         "hyphen_items": hyphen_items,
         "sources_section": True,
         "fact_paragraphs": fact_count,
+        "classified_topics": classified_count,
     }
 
 

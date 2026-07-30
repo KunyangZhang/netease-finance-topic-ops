@@ -2,5 +2,13 @@ __pycache__/
 *.py[cod]
 
 # Generated review and delivery artifacts stay local.
-outputs/*/source-expansion/deepseek-*
-outputs/*/source-expansion/delivery/
+/outputs/
+/topic-ledger.sqlite
+
+# Date-specific run helpers are execution records, not reusable Skill code.
+/scripts/build_daily_*.py
+/scripts/collect_daily_*.py
+/scripts/enrich_daily_*.py
+/scripts/rescreen_daily_*.py
+/scripts/rewrite_daily_*.py
+/scripts/render_daily_dashboard.py

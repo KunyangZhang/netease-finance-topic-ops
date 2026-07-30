@@ -83,7 +83,8 @@ const topicHeaders = [
   "核心数字", "矛盾点1", "矛盾点2", "矛盾点3", "建议标题", "选题增量", "流量信号", "采访方向", "表述风险", "状态",
   "等级", "淘汰/驳回原因", "编辑反馈", "栏目", "成稿链接", "发布日期", "去重指纹", "语义摘要", "标准关键词", "相似度",
   "网易财经查重", "网易号外查重", "公众号后台查重", "新增事实", "去重结论", "人工覆盖理由", "时效", "企业主体", "事件强度", "矛盾点",
-  "流量", "延展性", "证据完整度", "总分"
+  "流量", "延展性", "证据完整度", "总分", "稿件类型", "稿件形态代码", "稿件形态", "写稿周期", "板块计划",
+  "选题分流", "价值门槛", "快讯门槛", "五问回答", "分流理由", "资料覆盖", "证据问题"
 ];
 const topicRows = payload.topics.map((t) => {
   const contradictions = safeJson(t.contradictions_json);
@@ -94,13 +95,17 @@ const topicRows = payload.topics.map((t) => {
     t.key_numbers || "", contradictions[0] || "", contradictions[1] || "", contradictions[2] || "", t.suggested_title, t.increment_text || "", t.traffic_signal || "", t.interview_direction || "", t.wording_risk || "", t.status,
     t.grade || "", t.rejection_reason || "", t.editor_feedback || "", t.channel_name || "", t.article_url || "", dateValue(t.published_date), t.fingerprint, t.semantic_summary || "", keywords.join("、"), Number(t.similarity || 0),
     t.netease_finance_check, t.netease_hao_check, t.wechat_backend_check, t.new_facts || "", t.dedupe_conclusion || "", t.override_reason || "", Number(t.score_timeliness), Number(t.score_company), Number(t.score_event), Number(t.score_contradiction),
-    Number(t.score_traffic), Number(t.score_extension), Number(t.score_evidence), null
+    Number(t.score_traffic), Number(t.score_extension), Number(t.score_evidence), null,
+    t.article_type || "", t.article_class || "", t.article_class_label || "", t.writing_cycle || "", t.section_plan || "",
+    t.story_route || "", t.selection_gate_json || "", t.quick_news_gate_json || "", safeJson(t.five_question_answers_json).join("；"), t.selection_reason || "",
+    safeJson(t.research_coverage_json).join("、"), safeJson(t.research_questions_json).join("；")
   ];
 });
 const topicLayout = prepareSheet(topicSheet, topicHeaders, topicRows, "DailyTopicsTable", {
   1: 22, 2: 12, 3: 12, 4: 20, 5: 10, 6: 18, 7: 16, 8: 12, 9: 14, 10: 30, 11: 22, 12: 26, 13: 26, 14: 26,
   15: 38, 16: 28, 17: 10, 18: 28, 19: 24, 20: 16, 21: 9, 22: 28, 23: 24, 24: 12, 25: 32, 26: 12, 27: 22, 28: 36,
-  29: 26, 30: 10, 31: 14, 32: 14, 33: 16, 34: 28, 35: 24, 36: 28, 37: 8, 38: 10, 39: 10, 40: 10, 41: 8, 42: 10, 43: 12, 44: 10
+  29: 26, 30: 10, 31: 14, 32: 14, 33: 16, 34: 28, 35: 24, 36: 28, 37: 8, 38: 10, 39: 10, 40: 10, 41: 8, 42: 10, 43: 12, 44: 10,
+  45: 20, 46: 20, 47: 26, 48: 12, 49: 24, 50: 18, 51: 44, 52: 44, 53: 52, 54: 42, 55: 30, 56: 48
 });
 if (topicRows.length) {
   topicSheet.getRange("AR2").formulas = [["=SUM(AK2:AQ2)"]];
@@ -113,9 +118,9 @@ if (topicRows.length) {
   topicSheet.getRange(`AR2:AR${topicRows.length + 1}`).conditionalFormats.add("colorScale", { colors: ["#F8696B", "#FFEB84", "#63BE7B"], thresholds: ["min", "50%", "max"] });
 }
 
-const sourceHeaders = ["来源ID", "选题ID", "来源名称", "类型", "等级", "原文标题", "URL", "发布时间", "抓取时间", "支持事实", "原文关键句", "文号", "交叉验证", "可直接引用"];
-const sourceRows = payload.sources.map((s) => [s.source_id, s.topic_id, s.name, s.source_type || "", s.grade, s.title, s.url, dateValue(s.published_at), dateValue(s.accessed_at), s.supports || "", s.quote_text || "", s.document_no || "", boolText(s.cross_verified), boolText(s.directly_citable)]);
-prepareSheet(sourceSheet, sourceHeaders, sourceRows, "SourcesTable", {1: 18, 2: 22, 3: 20, 4: 14, 5: 8, 6: 36, 7: 42, 8: 20, 9: 20, 10: 30, 11: 36, 12: 16, 13: 12, 14: 12});
+const sourceHeaders = ["来源ID", "选题ID", "来源名称", "类型", "等级", "原文标题", "URL", "发布时间", "抓取时间", "支持事实", "原文关键句", "文号", "交叉验证", "可直接引用", "资料层级", "来源角色", "主线用途", "关联说明", "报告期间", "当期核心触发"];
+const sourceRows = payload.sources.map((s) => [s.source_id, s.topic_id, s.name, s.source_type || "", s.grade, s.title, s.url, dateValue(s.published_at), dateValue(s.accessed_at), s.supports || "", s.quote_text || "", s.document_no || "", boolText(s.cross_verified), boolText(s.directly_citable), safeJson(s.material_layers_json).join("、"), s.source_role || "", s.source_use || "", s.relevance_note || "", s.period_label || "", boolText(s.is_current_trigger)]);
+prepareSheet(sourceSheet, sourceHeaders, sourceRows, "SourcesTable", {1: 18, 2: 22, 3: 20, 4: 14, 5: 8, 6: 36, 7: 42, 8: 20, 9: 20, 10: 30, 11: 36, 12: 16, 13: 12, 14: 12, 15: 26, 16: 22, 17: 14, 18: 40, 19: 16, 20: 16});
 if (sourceRows.length) {
   sourceSheet.getRange(`E2:E${sourceRows.length + 1}`).dataValidation = { rule: { type: "list", values: ["S", "A", "B", "C", "D"] } };
   sourceSheet.getRange(`H2:I${sourceRows.length + 1}`).format.numberFormat = "yyyy-mm-dd hh:mm";

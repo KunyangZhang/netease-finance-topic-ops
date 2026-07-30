@@ -379,7 +379,7 @@ def build(args: argparse.Namespace) -> None:
     unilever = copy.deepcopy(prior_by_id["2026-07-29-unilever-h1"])
     unilever["topic_id"] += "-expanded"
     unilever["status"] = "rejected"
-    unilever["rejection_reason"] = "官方业绩完整但事件以稳健增长和展望为主，热度与核心矛盾弱于四个最终题"
+    unilever["rejection_reason"] = "官方业绩完整但事件以稳健增长和展望为主，未形成非行业常态的实质后果"
     unilever["raw_result_ids"] = ["raw-e9d072be96874ab98c63", "raw-0aefa43fbfffa4a4bb39", "raw-b2124f811c4fe78b51d4"]
     topics.append(unilever)
     topics.extend([
@@ -413,21 +413,6 @@ def build(args: argparse.Namespace) -> None:
             "reason": reason,
         })
 
-    evidence_root = delivery / "evidence"
-    if evidence_root.exists():
-        shutil.rmtree(evidence_root)
-    session = requests.Session()
-    session.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/138 Safari/537.36"})
-    archive_log = []
-    final_topics = [topic for topic in topics if topic.get("status") == "submitted"]
-    for topic in final_topics:
-        for source in topic["sources"]:
-            archive_log.append(archive_source(topic["topic_id"], source, evidence_root, session))
-        core_failures = [entry for entry in archive_log if entry["topic_id"] == topic["topic_id"] and entry["archive_status"] != "complete" and next(s for s in topic["sources"] if s["source_id"] == entry["source_id"])["grade"] == "S"]
-        if core_failures:
-            topic["status"] = "needs_verification"
-            topic["rejection_reason"] = "核心S级来源归档失败"
-
     candidate_audit = {
         "search_date": "2026-07-29",
         "expanded_raw_count": len(raw_items),
@@ -438,8 +423,6 @@ def build(args: argparse.Namespace) -> None:
         "evaluation_scope": "逐条评估全部463条include结果，汽车和科技材料按正式范围处理",
         "high_potential_topic_count": len(topics),
         "submitted_count": sum(topic.get("status") == "submitted" for topic in topics),
-        "evidence_archive_count": len(archive_log),
-        "evidence_archive_complete": sum(entry["archive_status"] == "complete" for entry in archive_log),
         "official_s_count_before_window_gate": len({s["url"] for t in topics for s in t.get("sources", []) if s.get("grade") == "S"}),
         "source_channel_correction_count": len(source_corrections),
         "source_channel_correction_rule": "仅规范化36氪快讯摘要末尾明确标注的实际原始出处，不改变DeepSeek decision、industry、grade或reason",
@@ -503,7 +486,6 @@ def build(args: argparse.Namespace) -> None:
     write_json(delivery / "candidates.json", payload)
     write_json(delivery / "candidate-evaluations.json", {"audit": candidate_audit, "evaluations": evaluations})
     write_json(delivery / "high-potential-candidates.json", {"candidate_audit": candidate_audit, "topics": topics})
-    write_json(delivery / "evidence-archive-audit.json", {"generated_at": datetime.now().astimezone().isoformat(timespec="seconds"), "sources": archive_log})
     write_json(delivery / "source-channel-corrections.json", {"corrections": source_corrections})
     print(json.dumps(candidate_audit, ensure_ascii=False))
 

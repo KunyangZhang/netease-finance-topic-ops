@@ -1,4 +1,4 @@
 interface:
   display_name: "网易财经自动选题运营"
-  short_description: "搜索三天内百条新闻，以S级信源完成至少四条选题并生成Word"
-  default_prompt: "使用 $netease-finance-topic-ops 搜索三天内至少100条新闻，筛出候选后定向用巨潮等S级信源补证并完成至少4条选题；无论是否达标都生成Word。"
+  short_description: "百条新闻先分流，再按资讯小稿、中深度或深度生成Word"
+  default_prompt: "使用 $netease-finance-topic-ops 完成今日选题：先执行A/B/C/D价值分流，再标注资讯小稿、资讯中深度或深度稿件及周期，最终选择0至4条生成Word。"

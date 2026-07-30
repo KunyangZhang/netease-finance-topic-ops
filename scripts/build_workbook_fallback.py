@@ -73,7 +73,8 @@ def main() -> None:
         "核心数字", "矛盾点1", "矛盾点2", "矛盾点3", "建议标题", "选题增量", "流量信号", "采访方向", "表述风险", "状态",
         "等级", "淘汰/驳回原因", "编辑反馈", "栏目", "成稿链接", "发布日期", "去重指纹", "语义摘要", "标准关键词", "相似度",
         "网易财经查重", "网易号外查重", "公众号后台查重", "新增事实", "去重结论", "人工覆盖理由", "时效", "企业主体", "事件强度", "矛盾点",
-        "流量", "延展性", "证据完整度", "总分",
+        "流量", "延展性", "证据完整度", "总分", "稿件类型", "稿件形态代码", "稿件形态", "写稿周期", "板块计划",
+        "选题分流", "价值门槛", "快讯门槛", "五问回答", "分流理由", "资料覆盖", "证据问题",
     ]
     topic_rows = []
     for topic in payload.get("topics", []):
@@ -87,9 +88,13 @@ def main() -> None:
             float(topic.get("similarity") or 0), topic.get("netease_finance_check"), topic.get("netease_hao_check"), topic.get("wechat_backend_check"), topic.get("new_facts"),
             topic.get("dedupe_conclusion"), topic.get("override_reason"), topic.get("score_timeliness"), topic.get("score_company"), topic.get("score_event"),
             topic.get("score_contradiction"), topic.get("score_traffic"), topic.get("score_extension"), topic.get("score_evidence"), None,
+            topic.get("article_type"), topic.get("article_class"), topic.get("article_class_label"), topic.get("writing_cycle"), topic.get("section_plan"),
+            topic.get("story_route"), topic.get("selection_gate_json"), topic.get("quick_news_gate_json"),
+            "；".join(parsed(topic.get("five_question_answers_json"))), topic.get("selection_reason"),
+            "、".join(parsed(topic.get("research_coverage_json"))), "；".join(parsed(topic.get("research_questions_json"))),
         ])
-    widths = {index: 14 for index in range(1, 45)}
-    widths.update({1: 23, 6: 18, 10: 34, 11: 27, 12: 26, 13: 26, 14: 26, 15: 40, 16: 30, 18: 30, 19: 28, 27: 24, 28: 40, 29: 28, 34: 30, 35: 28})
+    widths = {index: 14 for index in range(1, 57)}
+    widths.update({1: 23, 6: 18, 10: 34, 11: 27, 12: 26, 13: 26, 14: 26, 15: 40, 16: 30, 18: 30, 19: 28, 27: 24, 28: 40, 29: 28, 34: 30, 35: 28, 46: 20, 47: 26, 49: 24, 52: 44, 53: 44, 54: 52, 55: 42, 56: 48})
     prepare(topic_sheet, topic_headers, topic_rows, "DailyTopicsTable", widths)
     if topic_rows:
         for row in range(2, len(topic_rows) + 2):
@@ -103,13 +108,15 @@ def main() -> None:
         status_validation.add(f"T2:T{len(topic_rows) + 1}")
         grade_validation.add(f"U2:U{len(topic_rows) + 1}")
 
-    source_headers = ["来源ID", "选题ID", "来源名称", "类型", "等级", "原文标题", "URL", "发布时间", "抓取时间", "支持事实", "原文关键句", "文号", "交叉验证", "可直接引用"]
+    source_headers = ["来源ID", "选题ID", "来源名称", "类型", "等级", "原文标题", "URL", "发布时间", "抓取时间", "支持事实", "原文关键句", "文号", "交叉验证", "可直接引用", "资料层级", "来源角色", "主线用途", "关联说明", "报告期间", "当期核心触发"]
     source_rows = [[
         source.get("source_id"), source.get("topic_id"), source.get("name"), source.get("source_type"), source.get("grade"), source.get("title"), source.get("url"),
         source.get("published_at"), source.get("accessed_at"), source.get("supports"), source.get("quote_text"), source.get("document_no"),
         "是" if source.get("cross_verified") else "否", "是" if source.get("directly_citable") else "否",
+        "、".join(parsed(source.get("material_layers_json"))), source.get("source_role"), source.get("source_use"), source.get("relevance_note"), source.get("period_label"),
+        "是" if source.get("is_current_trigger") else "否",
     ] for source in payload.get("sources", [])]
-    prepare(source_sheet, source_headers, source_rows, "SourcesTable", {1: 20, 2: 23, 3: 22, 4: 16, 5: 8, 6: 42, 7: 52, 8: 22, 9: 22, 10: 34, 11: 40, 12: 16, 13: 12, 14: 12})
+    prepare(source_sheet, source_headers, source_rows, "SourcesTable", {1: 20, 2: 23, 3: 22, 4: 16, 5: 8, 6: 42, 7: 52, 8: 22, 9: 22, 10: 34, 11: 40, 12: 16, 13: 12, 14: 12, 15: 28, 16: 24, 17: 14, 18: 42, 19: 16, 20: 16})
 
     dedupe_headers = ["选题ID", "公司标准名", "事件类型", "事件时间", "去重指纹", "语义摘要", "标准关键词", "相似选题ID", "相似度", "网易财经查重", "网易号外查重", "公众号后台查重", "新增事实", "去重结论", "人工覆盖理由", "状态"]
     dedupe_rows = [[

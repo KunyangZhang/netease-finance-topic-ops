@@ -11,8 +11,12 @@ from pathlib import Path
 
 import yaml
 
-EXCLUDED_PARTS = {"__pycache__", "node_modules", ".git", "reports"}
+EXCLUDED_PARTS = {"__pycache__", "node_modules", ".git", "outputs", "reports"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".log", ".sqlite", ".db"}
+EXCLUDED_FILES = {"README.md", "scripts/render_daily_dashboard.py"}
+RUN_SCRIPT_PATTERN = re.compile(
+    r"^scripts/(?:build|collect|enrich|rescreen|rewrite)_daily_\d{4}_\d{2}_\d{2}.*\.py$"
+)
 SECRET_PATTERNS = [
     re.compile(rb"sk-[A-Za-z0-9_-]{20,}"),
     re.compile(rb"em_[A-Za-z0-9]{20,}"),
@@ -28,7 +32,13 @@ CHILD_SKILLS = [
 
 def include(path: Path, root: Path) -> bool:
     rel = path.relative_to(root)
-    return not any(part in EXCLUDED_PARTS for part in rel.parts) and path.suffix.lower() not in EXCLUDED_SUFFIXES
+    rel_name = rel.as_posix()
+    return (
+        not any(part in EXCLUDED_PARTS for part in rel.parts)
+        and path.suffix.lower() not in EXCLUDED_SUFFIXES
+        and rel_name not in EXCLUDED_FILES
+        and RUN_SCRIPT_PATTERN.fullmatch(rel_name) is None
+    )
 
 
 def validate_skill(path: Path, expected_name: str) -> None:
