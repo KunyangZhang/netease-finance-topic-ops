@@ -144,12 +144,12 @@ def validate_topic(topic: dict, *, directed: bool = False, quality_final: bool =
     else:
         if article_class not in {"information_feature", "deep_feature"}:
             raise ValueError(f"{topic_id} deep route has an invalid article class")
-        if not gate.get("passed") or not gate.get("substantive_consequence") or not gate.get("non_routine_conflict"):
+        if not gate.get("passed") or not gate.get("substantive_consequence"):
             raise ValueError(f"{topic_id} did not pass the story value gate")
         if float(gate.get("evidence_support_pct") or 0) < 70:
             raise ValueError(f"{topic_id} has less than 70 percent evidence support")
-        if len(answers) != 5 or sum(bool(value) for value in answers) < 4:
-            raise ValueError(f"{topic_id} did not answer at least four of the five value questions")
+        if len(answers) < 3 or sum(bool(value) for value in answers) < 3:
+            raise ValueError(f"{topic_id} did not answer all three value questions")
     declared_layers = {str(value) for value in topic.get("research_coverage", [])}
     source_layers = {
         str(layer)

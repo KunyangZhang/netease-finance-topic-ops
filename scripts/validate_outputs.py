@@ -134,12 +134,12 @@ def validate_db(path: Path) -> dict:
         elif story_route in {"A_company", "B_industry_case"}:
             if article_class not in {"information_feature", "deep_feature"}:
                 errors.append("A/B类稿件形态错误")
-            if not gate.get("passed") or not gate.get("substantive_consequence") or not gate.get("non_routine_conflict"):
+            if not gate.get("passed") or not gate.get("substantive_consequence"):
                 errors.append("未通过选题价值门槛")
             if float(gate.get("evidence_support_pct") or 0) < 70:
                 errors.append("核心判断证据支持不足70%")
-            if len(answers) < 4:
-                errors.append("五问测试明确回答不足4项")
+            if len(answers) < 3:
+                errors.append("三个价值问题回答不完整")
         else:
             errors.append("分流不是可报送的A/B/C类")
         if required is None:

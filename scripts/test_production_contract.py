@@ -34,6 +34,24 @@ class ProductionContractTests(unittest.TestCase):
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
 
+    def test_removed_selection_vetoes_do_not_return(self) -> None:
+        gate = (ROOT / "references" / "selection-value-gate.md").read_text(encoding="utf-8")
+        guidance = (ROOT / "references" / "topic-selection-guidance.md").read_text(encoding="utf-8")
+        ingest = (ROOT / "scripts" / "topic_ops.py").read_text(encoding="utf-8")
+        self.assertNotIn("核心矛盾不是行业常态", gate)
+        self.assertNotIn("non_routine_conflict", gate)
+        self.assertNotIn("热度题优先满足", guidance)
+        self.assertNotIn("企业具有公众认知度", guidance)
+        self.assertNotIn("企业认知度低", guidance)
+        self.assertNotIn("网易或其他媒体已完整覆盖", guidance)
+        self.assertNotIn("争议性商业事件没有企业正式回应", guidance)
+        self.assertNotIn('status = "duplicate"', ingest)
+
+    def test_skill_requires_four_of_six_data_chain_stages(self) -> None:
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("最新数据 -> 历史趋势 -> 同行参照 -> 原因拆解 -> 财务影响 -> 风险情景", text)
+        self.assertIn("至少形成四个", text)
+
     def test_deepseek_is_a_required_portable_credential(self) -> None:
         manifest = json.loads((ROOT / "assets" / "portable-manifest.json").read_text(encoding="utf-8"))
         names = {item["name"] for item in manifest["required_api_keys_for_full_coverage"]}

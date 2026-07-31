@@ -27,13 +27,19 @@ def topic(index: int) -> dict:
         "selection_gate": {
             "recent_trigger": True,
             "substantive_consequence": True,
-            "non_routine_conflict": True,
             "evidence_support_pct": 90,
-            "beyond_announcement": True,
             "passed": True,
             "direct_vetoes": [],
+            "data_chain": {
+                "latest_data": "最新经营数据已经披露",
+                "historical_trend": "与上一年度经营结果比较",
+                "causal_breakdown": "费用变化解释利润差额",
+                "financial_impact": "利润和现金影响已经测算",
+                "data_gaps": ["缺少同口径同行数据和压力情景"],
+                "interview_questions": ["向公司核验同行口径和最坏情景承受能力"],
+            },
         },
-        "five_question_answers": ["重要事实", "财务后果", "公司特有", "证据充分", "新增结论"],
+        "five_question_answers": ["重要事实", "财务后果", "证据充分"],
         "selection_reason": "事件具有实质后果且证据充分",
         "article_type": "company_deep_dive",
         "article_class": "information_feature",
@@ -126,7 +132,7 @@ class GenerateReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sources not used by the mainline"):
             generate_report.validate_topic(item)
 
-    def test_company_deep_dive_does_not_require_peer_or_three_year_quota(self) -> None:
+    def test_company_deep_dive_accepts_four_of_six_data_chain_stages(self) -> None:
         item = topic(1)
         item["article_type"] = "company_deep_dive"
         annual = {
@@ -187,6 +193,17 @@ class GenerateReportTests(unittest.TestCase):
                 "stands_without_speculation": True,
                 "fits_one_to_two_hours": True,
                 "passed": True,
+            },
+            "selection_gate": {
+                **item["selection_gate"],
+                "data_chain": {
+                    "latest_data": "监管发布最新通报",
+                    "historical_trend": "通报列明此前处置情况",
+                    "causal_breakdown": "通报说明问题形成环节",
+                    "risk_scenario": "通报列明直接风险边界",
+                    "data_gaps": ["缺少同行参照和财务影响数据"],
+                    "interview_questions": ["向公司核验整改成本和同类产品情况"],
+                },
             },
             "research_questions": ["最新事件和直接影响是什么"],
             "sources": [item["sources"][0]],

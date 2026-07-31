@@ -744,9 +744,6 @@ def ingest(args: argparse.Namespace) -> None:
                 if not source_ok:
                     reasons.append(source_reason)
                 topic["rejection_reason"] = "；".join(reasons)
-            if dup_id and not topic.get("new_facts") and status not in {"published", "approved"}:
-                status = "duplicate"
-                topic["dedupe_conclusion"] = f"与历史选题 {dup_id} 重复"
             vals = (
                 topic["topic_id"], topic.get("discovered_date", run.get("search_date", "")), topic.get("event_date"), topic.get("first_reported_at"),
                 topic.get("industry"), topic["company"], json.dumps(topic.get("company_aliases", []), ensure_ascii=False), topic.get("company_type"),

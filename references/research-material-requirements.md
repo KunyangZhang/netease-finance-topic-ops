@@ -12,6 +12,44 @@
 
 资料进入最终来源池时记录`source_use`和`relevance_note`。无法映射到上述三类的资料不再搜、不进入最终候选，也不列入Word。相反证据即使推翻暂定判断也必须保留，并据此修改主判断。
 
+## 数据分析链条
+
+每个选题先判断核心结论需要回答以下至少一个问题：
+
+1. 这个数字与过去相比是改善还是恶化？
+2. 这个数字与同行相比处于什么水平？
+3. 这个金额对公司而言究竟大不大？
+4. 这项战略投入是否换来了相应回报？
+5. 公司宣称的经营改善是否得到利润和现金流支持？
+6. 最坏情况发生时，公司能否承受？
+7. 当前变化是短期波动，还是结构性趋势？
+
+只要核心结论依赖上述问题，就不得仅引用单期、孤立或公告披露的数据。必须在以下六个环节中形成至少四个：
+
+- `latest_data`：最新数据。
+- `historical_trend`：历史趋势。
+- `peer_comparison`：同行参照。
+- `causal_breakdown`：原因拆解。
+- `financial_impact`：财务影响。
+- `risk_scenario`：风险情景。
+
+每个已覆盖环节简要写清结论和口径，结构化记录放入`selection_gate.data_chain`：
+
+```json
+{
+  "latest_data": "...",
+  "historical_trend": "...",
+  "peer_comparison": null,
+  "causal_breakdown": "...",
+  "financial_impact": "...",
+  "risk_scenario": null,
+  "data_gaps": ["缺少同口径同行数据"],
+  "interview_questions": ["向公司核验投入对应的新增收入和现金回收周期"]
+}
+```
+
+缺少关键数据时，必须在`data_gaps`和`interview_questions`中明确列出，并把主判断写成待核判断，不得直接给出确定性结论。数据链由编辑按实际内容正常检查，不作为脚本机械拦截条件。
+
 ## 一、基础公告层
 
 ### 1. 当期核心事件公告
