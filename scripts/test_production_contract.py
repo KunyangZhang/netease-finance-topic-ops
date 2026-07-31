@@ -53,6 +53,11 @@ class ProductionContractTests(unittest.TestCase):
             (root / "audit.html").write_text("固定六源审计", encoding="utf-8")
             self.assertTrue(validate_web(root, docx, xlsx, db)["complete"])
 
+    def test_directed_topics_use_the_directed_source_exception(self) -> None:
+        source = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
+        self.assertIn("d.actor='website-adhoc'", source)
+        self.assertIn("upper(s.grade)='S' AND s.directly_citable=1", source)
+
 
 if __name__ == "__main__":
     unittest.main()

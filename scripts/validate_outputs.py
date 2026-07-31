@@ -78,6 +78,17 @@ def validate_db(path: Path) -> dict:
                WHERE ts.topic_id=t.topic_id AND upper(s.grade)='S' AND s.directly_citable=1
                  AND s.is_current_trigger=1
                  AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)
+             )
+             AND NOT (
+               EXISTS (
+                 SELECT 1 FROM decisions d
+                 WHERE d.topic_id=t.topic_id AND d.actor='website-adhoc'
+                   AND d.new_status IN ('submitted','approved')
+               )
+               AND EXISTS (
+                 SELECT 1 FROM topic_sources ts JOIN sources s ON s.source_id=ts.source_id
+                 WHERE ts.topic_id=t.topic_id AND upper(s.grade)='S' AND s.directly_citable=1
+               )
              )""",
         (report_date, report_date, report_date),
     ).fetchone()[0] if report_date else 0
