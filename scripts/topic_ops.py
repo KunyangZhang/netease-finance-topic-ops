@@ -207,6 +207,20 @@ CREATE TABLE IF NOT EXISTS material_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_raw_search_materials_date ON raw_search_materials(search_date);
 CREATE INDEX IF NOT EXISTS idx_material_reviews_decision ON material_reviews(search_date, decision);
+CREATE TABLE IF NOT EXISTS editorial_material_dispositions (
+  search_date TEXT NOT NULL,
+  result_id TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK(decision IN ('promote','drop')),
+  story_route TEXT,
+  topic_id TEXT,
+  reason TEXT NOT NULL,
+  evaluated_by TEXT NOT NULL,
+  evaluated_at TEXT NOT NULL,
+  PRIMARY KEY(search_date, result_id),
+  FOREIGN KEY(search_date, result_id) REFERENCES material_reviews(search_date, result_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_editorial_dispositions_decision
+  ON editorial_material_dispositions(search_date, decision);
 """
 
 
@@ -474,40 +488,54 @@ def score_topic(topic: dict[str, Any]) -> tuple[dict[str, int], int]:
     return scores, sum(scores.values())
 
 
-def source_gate(sources: list[dict[str, Any]], search_day: date) -> tuple[bool, str]:
+def source_gate(
+    sources: list[dict[str, Any]], search_day: date, *, directed: bool = False
+) -> tuple[bool, str]:
     if not sources:
         return False, "没有绑定信源"
     has_s = any(
         str(source.get("grade", "")).upper() == "S"
         and source.get("directly_citable")
-        and in_three_day_window(source.get("published_at"), search_day)
-        and source.get("is_current_trigger", True)
+        and (
+            directed
+            or (
+                in_three_day_window(source.get("published_at"), search_day)
+                and source.get("is_current_trigger", True)
+            )
+        )
         for source in sources
     )
     if not has_s:
-        return False, "缺少三天窗口内且可直接引用的S级信源"
+        reason = "缺少可直接引用的S级信源" if directed else "缺少三天窗口内且可直接引用的S级信源"
+        return False, reason
     return True, ""
 
 
-def candidate_evidence_gate(topics: list[dict[str, Any]], search_day: date) -> dict[str, Any]:
+def candidate_evidence_gate(
+    topics: list[dict[str, Any]], search_day: date, *, directed: bool = False
+) -> dict[str, Any]:
     s_sources: dict[str, dict[str, Any]] = {}
     topic_failures: dict[str, str] = {}
     for topic in topics:
+        if directed and topic.get("status") not in FINAL_STATUSES:
+            continue
         topic_id = str(topic.get("topic_id") or "未命名选题")
-        ok, reason = source_gate(topic.get("sources", []), search_day)
+        ok, reason = source_gate(topic.get("sources", []), search_day, directed=directed)
         if not ok:
             topic_failures[topic_id] = reason
         for source in topic.get("sources", []):
             if str(source.get("grade") or "").upper() != "S" or not source.get("directly_citable"):
                 continue
-            if not in_three_day_window(source.get("published_at"), search_day):
+            if not directed and not in_three_day_window(source.get("published_at"), search_day):
                 continue
             normalized = normalize_url(source.get("url"))
             if normalized:
                 s_sources[normalized] = source
     failures = []
-    if len(s_sources) < 20:
+    if not directed and len(s_sources) < 20:
         failures.append(f"候选补证后的S级资料不足20条：{len(s_sources)}条")
+    if directed:
+        failures.extend(topic_failures.values())
     return {
         "ready": not failures,
         "s_grade_evidence": len(s_sources),
@@ -582,13 +610,23 @@ def ingest(args: argparse.Namespace) -> None:
     if search_day is None:
         raise ValueError("run.search_date must be an ISO date")
     gate = search_gate(payload, search_day)
-    evidence_gate = candidate_evidence_gate(topics, search_day)
+    evidence_gate = candidate_evidence_gate(topics, search_day, directed=args.directed)
+    if args.directed and not payload.get("raw_materials"):
+        gate = {
+            "ready": True,
+            "mode": "directed",
+            "raw_window_materials": 0,
+            "qualified_materials": 0,
+            "failures": [],
+            "items": {},
+        }
     conn = connect(Path(args.db))
     stamp = now_iso()
     normalized: list[dict[str, Any]] = []
     with conn:
-        conn.execute("DELETE FROM search_logs WHERE search_date=?", (search_day.isoformat(),))
-        for log in payload.get("searches", []):
+        if not args.directed:
+            conn.execute("DELETE FROM search_logs WHERE search_date=?", (search_day.isoformat(),))
+        for log in ([] if args.directed else payload.get("searches", [])):
             queries = log.get("queries")
             query = log.get("query") or (" | ".join(map(str, queries)) if isinstance(queries, list) else "")
             time_window = log.get("time_window")
@@ -603,12 +641,14 @@ def ingest(args: argparse.Namespace) -> None:
                     log.get("searched_at", stamp), time_window, log.get("error"),
                 ),
             )
-        conn.execute("DELETE FROM search_materials WHERE search_date=?", (search_day.isoformat(),))
-        conn.execute("DELETE FROM material_reviews WHERE search_date=?", (search_day.isoformat(),))
-        conn.execute("DELETE FROM raw_search_materials WHERE search_date=?", (search_day.isoformat(),))
+        if not args.directed:
+            conn.execute("DELETE FROM search_materials WHERE search_date=?", (search_day.isoformat(),))
+            conn.execute("DELETE FROM editorial_material_dispositions WHERE search_date=?", (search_day.isoformat(),))
+            conn.execute("DELETE FROM material_reviews WHERE search_date=?", (search_day.isoformat(),))
+            conn.execute("DELETE FROM raw_search_materials WHERE search_date=?", (search_day.isoformat(),))
         raw_items = payload.get("raw_materials", payload.get("materials", []))
         raw_ids: dict[str, str] = {}
-        for item in raw_items:
+        for item in ([] if args.directed else raw_items):
             if material_source_name(item) == "巨潮资讯网":
                 continue
             normalized_material_url = normalize_url(item.get("url"))
@@ -625,7 +665,7 @@ def ingest(args: argparse.Namespace) -> None:
                  item.get("source_channel"), item.get("title", "未命名资料"), item.get("summary") or item.get("clue"),
                  item.get("url", ""), normalized_material_url, item.get("published_at"), item.get("accessed_at", stamp), stamp),
             )
-        for review in payload.get("material_reviews", []):
+        for review in ([] if args.directed else payload.get("material_reviews", [])):
             result_id = str(review.get("result_id") or "").strip()
             if result_id not in raw_ids.values():
                 continue
@@ -637,7 +677,45 @@ def ingest(args: argparse.Namespace) -> None:
                  str(review.get("grade") or "").upper() or None, review.get("reason", ""),
                  review.get("screened_by", ""), review.get("screened_at", "")),
             )
-        for normalized_material_url, item in gate["items"].items():
+        if not args.directed:
+            include_ids = {
+                str(review.get("result_id") or "").strip()
+                for review in payload.get("material_reviews", [])
+                if str(review.get("decision") or "").lower() == "include"
+                and str(review.get("result_id") or "").strip() in raw_ids.values()
+            }
+            dispositions = payload.get("editorial_material_dispositions", [])
+            disposition_ids: set[str] = set()
+            for disposition in dispositions:
+                result_id = str(disposition.get("result_id") or "").strip()
+                decision = str(disposition.get("decision") or "").strip().lower()
+                reason = str(disposition.get("reason") or "").strip()
+                evaluated_by = str(disposition.get("evaluated_by") or "").strip()
+                evaluated_at = str(disposition.get("evaluated_at") or "").strip()
+                if result_id not in include_ids:
+                    raise ValueError(f"editorial disposition references non-include result: {result_id}")
+                if result_id in disposition_ids:
+                    raise ValueError(f"duplicate editorial disposition: {result_id}")
+                if decision not in {"promote", "drop"} or not reason or not evaluated_by or not evaluated_at:
+                    raise ValueError(f"invalid editorial disposition: {result_id}")
+                disposition_ids.add(result_id)
+                conn.execute(
+                    """INSERT INTO editorial_material_dispositions(
+                         search_date,result_id,decision,story_route,topic_id,reason,evaluated_by,evaluated_at
+                       ) VALUES(?,?,?,?,?,?,?,?)""",
+                    (
+                        search_day.isoformat(), result_id, decision,
+                        disposition.get("story_route"), disposition.get("topic_id"),
+                        reason, evaluated_by, evaluated_at,
+                    ),
+                )
+            if args.require_editorial_dispositions:
+                missing = include_ids - disposition_ids
+                if missing:
+                    raise ValueError(
+                        f"missing editorial dispositions for {len(missing)} include results"
+                    )
+        for normalized_material_url, item in ({} if args.directed else gate["items"]).items():
             result_id = str(item.get("result_id") or hashlib.sha256(normalized_material_url.encode("utf-8")).hexdigest()[:20])
             conn.execute(
                 """INSERT INTO search_materials(result_id,search_date,query,channel,title,url,normalized_url,grade,published_at,accessed_at,clue,in_window,created_at)
@@ -656,7 +734,10 @@ def ingest(args: argparse.Namespace) -> None:
             if status not in VALID_STATUSES:
                 raise ValueError(f"invalid status for {topic['topic_id']}: {status}")
             sources = topic.get("sources", [])
-            source_ok, source_reason = source_gate(sources, search_day)
+            topic_is_directed = args.directed or bool(topic.get("directed_assignment"))
+            source_ok, source_reason = source_gate(
+                sources, search_day, directed=topic_is_directed
+            )
             if status in FINAL_STATUSES and (not gate["ready"] or not evidence_gate["ready"] or not source_ok):
                 status = "needs_verification"
                 reasons = [*gate["failures"], *evidence_gate["failures"]]
@@ -755,6 +836,7 @@ def ingest(args: argparse.Namespace) -> None:
         "searches": payload.get("searches", []),
         "raw_materials": payload.get("raw_materials", payload.get("materials", [])),
         "material_reviews": payload.get("material_reviews", []),
+        "editorial_material_dispositions": payload.get("editorial_material_dispositions", []),
         "materials": list(gate["items"].values()), "topics": normalized,
         "candidate_audit": payload.get("candidate_audit", {}),
     }
@@ -780,7 +862,10 @@ def export_ledger(args: argparse.Namespace) -> None:
     decisions = [dict(r) for r in conn.execute("SELECT * FROM decisions ORDER BY decision_id")]
     searches = [dict(r) for r in conn.execute("SELECT * FROM search_logs ORDER BY search_id")]
     materials = [dict(r) for r in conn.execute("SELECT * FROM search_materials ORDER BY search_date DESC, result_id")]
-    payload = {"topics": topic_rows, "sources": source_rows, "decisions": decisions, "searches": searches, "materials": materials, "exported_at": now_iso()}
+    dispositions = [dict(r) for r in conn.execute(
+        "SELECT * FROM editorial_material_dispositions ORDER BY search_date DESC, result_id"
+    )]
+    payload = {"topics": topic_rows, "sources": source_rows, "decisions": decisions, "searches": searches, "materials": materials, "editorial_material_dispositions": dispositions, "exported_at": now_iso()}
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
     Path(args.output).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"topics": len(topic_rows), "sources": len(source_rows), "output": str(Path(args.output).resolve())}, ensure_ascii=False))
@@ -797,6 +882,14 @@ def main() -> None:
     ingest_p.add_argument("--output")
     ingest_p.add_argument("--similarity-threshold", type=float, default=0.72)
     ingest_p.add_argument("--actor", default="Codex")
+    ingest_p.add_argument(
+        "--directed", action="store_true",
+        help="Ingest an editor-assigned topic without replacing daily search audit or applying batch quotas",
+    )
+    ingest_p.add_argument(
+        "--require-editorial-dispositions", action="store_true",
+        help="Require one promote/drop editorial disposition for every DeepSeek include result",
+    )
     export_p = sub.add_parser("export")
     export_p.add_argument("--db", required=True)
     export_p.add_argument("--output", required=True)

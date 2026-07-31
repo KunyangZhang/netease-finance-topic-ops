@@ -29,7 +29,8 @@ class ProductionContractTests(unittest.TestCase):
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("固定六源全量采集", text)
         self.assertIn("DeepSeek语义审核", text)
-        self.assertIn("完整性验证 -> 网页匹配", text)
+        self.assertIn("DeepSeek初改 -> Codex范例复审 -> DeepSeek终改", text)
+        self.assertIn("references/final-quality-loop.md", text)
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
 

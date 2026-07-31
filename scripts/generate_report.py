@@ -104,7 +104,7 @@ def format_body(paragraph, *, line_spacing: float = 1.15) -> None:
     paragraph.paragraph_format.first_line_indent = Pt(0)
 
 
-def validate_topic(topic: dict) -> None:
+def validate_topic(topic: dict, *, directed: bool = False, quality_final: bool = False) -> None:
     topic_id = str(topic.get("topic_id", "未命名选题"))
     story_route = str(topic.get("story_route") or "").strip()
     gate = topic.get("selection_gate") or {}
@@ -164,12 +164,13 @@ def validate_topic(topic: dict) -> None:
         raise ValueError(f"{topic_id} missing research layers: {', '.join(missing)}")
     current_core = [
         source for source in sources.values()
-        if source.get("is_current_trigger")
+        if (directed or source.get("is_current_trigger"))
         and str(source.get("grade", "")).upper() == "S"
         and source.get("directly_citable", True)
     ]
     if not current_core:
-        raise ValueError(f"{topic_id} missing current S-grade event document")
+        requirement = "citable S-grade source" if directed else "current S-grade event document"
+        raise ValueError(f"{topic_id} missing {requirement}")
     questions = [str(value).strip() for value in topic.get("research_questions", []) if str(value).strip()]
     if article_class == "information_brief":
         if not 1 <= len(questions) <= 2:
@@ -206,7 +207,8 @@ def validate_topic(topic: dict) -> None:
         source_uses.add(source_use)
     if "result" not in source_uses:
         raise ValueError(f"{topic_id} has no source proving the event result")
-    if article_class != "information_brief" and not source_uses.intersection({"explanation", "test"}):
+    if (not quality_final and article_class != "information_brief"
+            and not source_uses.intersection({"explanation", "test"})):
         raise ValueError(f"{topic_id} has no source explaining or testing the mainline")
 
 
@@ -220,14 +222,20 @@ def completion_failures(payload: dict, topic_count: int, skipped: list[str]) -> 
 
 
 def build(args: argparse.Namespace) -> None:
+    directed = bool(getattr(args, "directed", False))
     payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
+    quality_final = (payload.get("editorial_quality") or {}).get("stage") == "deepseek_final"
     candidates = [topic for topic in payload.get("topics", []) if topic.get("status") in FINAL_STATUSES]
     candidates.sort(key=lambda topic: (-int(topic.get("score_total", sum((topic.get("scores") or {}).values()))), topic.get("topic_id", "")))
     topics = []
     skipped = []
     for topic in candidates:
         try:
-            validate_topic(topic)
+            validate_topic(
+                topic,
+                directed=directed or bool(topic.get("directed_assignment")),
+                quality_final=quality_final,
+            )
             topics.append(topic)
         except (KeyError, TypeError, ValueError) as exc:
             skipped.append(str(exc))
@@ -247,19 +255,22 @@ def build(args: argparse.Namespace) -> None:
     format_body(heading)
     set_font(heading.add_run(date_text), size=10.5)
 
-    status = doc.add_paragraph()
-    set_font(status.add_run("完成状态："), bold=True)
-    set_font(status.add_run("达标" if not failures else "未达标"))
-    summary = doc.add_paragraph()
-    set_font(summary.add_run("实际结果："), bold=True)
-    set_font(summary.add_run(f"形成{len(topics)}条报送选题"))
-    if failures:
-        reason = doc.add_paragraph()
-        set_font(reason.add_run("未达标原因："), bold=True)
-        set_font(reason.add_run("；".join(failures)))
+    if directed and not topics:
+        raise ValueError("directed report requires at least one publishable topic")
+    if not directed:
+        status = doc.add_paragraph()
+        set_font(status.add_run("完成状态："), bold=True)
+        set_font(status.add_run("达标" if not failures else "未达标"))
+        summary = doc.add_paragraph()
+        set_font(summary.add_run("实际结果："), bold=True)
+        set_font(summary.add_run(f"形成{len(topics)}条报送选题"))
+        if failures:
+            reason = doc.add_paragraph()
+            set_font(reason.add_run("未达标原因："), bold=True)
+            set_font(reason.add_run("；".join(failures)))
 
     used_sources: dict[str, dict] = {}
-    if not topics:
+    if not topics and not directed:
         empty = doc.add_paragraph()
         format_body(empty)
         set_font(empty.add_run("本批材料没有达到网易财经报送标准的选题。"))
@@ -289,16 +300,21 @@ def build(args: argparse.Namespace) -> None:
         for trigger in triggers[:3]:
             if isinstance(trigger, dict):
                 trigger_text = str(trigger.get("text") or "").strip()
+                trigger_conclusion = str(trigger.get("conclusion") or "").strip()
                 trigger_sources = [
                     sources[source_id] for source_id in trigger.get("source_ids", []) if source_id in sources
                 ]
             else:
                 trigger_text = str(trigger).strip()
+                trigger_conclusion = ""
                 trigger_sources = []
             if not trigger_text:
                 continue
             paragraph = doc.add_paragraph()
             format_body(paragraph)
+            if trigger_conclusion:
+                set_font(paragraph.add_run("- "), size=10.5)
+                set_font(paragraph.add_run(f"{trigger_conclusion}："), size=10.5, bold=True)
             set_font(paragraph.add_run(trigger_text), size=10.5)
             for source in trigger_sources:
                 used_sources.setdefault(str(source.get("source_id")), source)
@@ -363,6 +379,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument(
+        "--directed", action="store_true",
+        help="Render an editor-assigned topic without batch status or empty-result boilerplate",
+    )
     args = parser.parse_args()
     build(args)
 

@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""Run the post-generation editorial quality loop against DeepSeek.
+
+The script deliberately separates the first DeepSeek rewrite from the Codex
+review.  It never changes topic status, retained source records, source IDs, or
+audited numbers. Sources not used by the revised mainline may be omitted from
+the final report while remaining intact in the ledger.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import requests
+from docx import Document
+
+EDITABLE_FIELDS = {
+    "suggested_title", "core_question", "thesis", "main_number", "news_trigger",
+    "sections", "outline", "increment", "interview_direction",
+}
+CHINESE_LABEL = re.compile(r"^[\u3400-\u9fff]{2,12}$")
+NUMBER = re.compile(r"\d+(?:\.\d+)?%?\s*(?:万|亿|亿元|万元|万人|万家|万件|万股|亿元)?")
+
+
+def now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def read_docx(path: Path) -> str:
+    return "\n".join(p.text.strip() for p in Document(str(path)).paragraphs if p.text.strip())
+
+
+def load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def text_len(value: str) -> int:
+    return len(re.sub(r"\s+", "", value))
+
+
+def numbers(text: str) -> set[str]:
+    return {m.group(0).replace(" ", "") for m in NUMBER.finditer(text)}
+
+
+def topic_fact_texts(topic: dict[str, Any]) -> list[str]:
+    values: list[str] = []
+    for item in topic.get("news_trigger") or []:
+        if isinstance(item, dict):
+            values.append(str(item.get("text") or ""))
+    for section in topic.get("sections") or []:
+        for point in section.get("points") or []:
+            for fact in point.get("facts") or []:
+                if isinstance(fact, dict):
+                    values.append(str(fact.get("data") or ""))
+    return values
+
+
+def validate_revision(original: dict[str, Any], revised: dict[str, Any]) -> None:
+    if str(revised.get("topic_id")) != str(original.get("topic_id")):
+        raise ValueError("topic_id changed")
+    source_ids = {str(s.get("source_id")) for s in original.get("sources", [])}
+    original_numbers = numbers(" ".join(topic_fact_texts(original)))
+    original_numbers.update(numbers(json.dumps(original, ensure_ascii=False)))
+    revised_numbers = numbers(json.dumps(revised, ensure_ascii=False))
+    unknown = sorted(revised_numbers - original_numbers)
+    if unknown:
+        raise ValueError(f"new numeric claims are not present in audited input: {unknown}")
+    title = str(revised.get("suggested_title") or "").strip()
+    if not title or text_len(title) > 60:
+        raise ValueError("suggested_title is empty or too long")
+    triggers = revised.get("news_trigger") or []
+    if not isinstance(triggers, list) or not triggers:
+        raise ValueError("news_trigger must contain at least one paragraph")
+    for trigger in triggers:
+        if not isinstance(trigger, dict) or not str(trigger.get("text") or "").strip():
+            raise ValueError("each news_trigger must be an object with text")
+        if text_len(str(trigger["text"])) > 150:
+            raise ValueError("news_trigger paragraph exceeds 150 characters")
+        label = str(trigger.get("conclusion") or "").strip()
+        if label and not CHINESE_LABEL.fullmatch(label):
+            raise ValueError("news_trigger conclusion must be 2-12 Chinese characters")
+        if not set(map(str, trigger.get("source_ids") or [])).issubset(source_ids):
+            raise ValueError("news_trigger references an unknown source_id")
+    sections = revised.get("sections") or []
+    if not isinstance(sections, list) or not sections:
+        raise ValueError("sections must contain at least one section")
+    fact_count = 0
+    used_source_ids = set()
+    for trigger in triggers:
+        used_source_ids.update(map(str, trigger.get("source_ids") or []))
+    for section in sections:
+        if not str(section.get("title") or "").strip():
+            raise ValueError("section title is empty")
+        for point in section.get("points") or []:
+            point_source_ids = set(map(str, point.get("source_ids") or []))
+            if not point_source_ids.issubset(source_ids):
+                unknown = sorted(point_source_ids - source_ids)
+                raise ValueError(
+                    f"section point references unknown source_id(s): {unknown}; "
+                    f"allowed source_ids={sorted(source_ids)}"
+                )
+            used_source_ids.update(point_source_ids)
+            for fact in point.get("facts") or []:
+                if not isinstance(fact, dict):
+                    raise ValueError("fact must be an object")
+                label = str(fact.get("conclusion") or "").strip()
+                data = str(fact.get("data") or "").strip()
+                if not CHINESE_LABEL.fullmatch(label):
+                    raise ValueError("fact conclusion must be 2-12 Chinese characters")
+                if not data or text_len(f"{label}：{data}") > 150:
+                    raise ValueError("fact paragraph is empty or exceeds 150 characters")
+                if not set(map(str, fact.get("source_ids") or [])).issubset(source_ids):
+                    unknown = sorted(set(map(str, fact.get("source_ids") or [])) - source_ids)
+                    raise ValueError(f"fact references unknown source_id(s): {unknown}")
+                fact_count += 1
+    if fact_count < 2:
+        raise ValueError("revision must retain multiple short fact paragraphs")
+    if not used_source_ids:
+        raise ValueError("revision must use at least one audited source")
+    for item in revised.get("outline") or []:
+        if text_len(str(item)) > 150:
+            raise ValueError("outline paragraph exceeds 150 characters")
+
+
+def build_topic(original: dict[str, Any], revised: dict[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(original)
+    for key in EDITABLE_FIELDS:
+        if key in revised:
+            result[key] = revised[key]
+    allowed_source_ids = {str(source.get("source_id")) for source in original.get("sources", [])}
+    for trigger in result.get("news_trigger") or []:
+        if isinstance(trigger, dict):
+            trigger["source_ids"] = [
+                str(value) for value in trigger.get("source_ids") or []
+                if str(value) in allowed_source_ids
+            ]
+    for section in result.get("sections") or []:
+        for point in section.get("points") or []:
+            point["source_ids"] = [
+                str(value) for value in point.get("source_ids") or []
+                if str(value) in allowed_source_ids
+            ]
+            for fact in point.get("facts") or []:
+                if isinstance(fact, dict) and "source_ids" in fact:
+                    fact["source_ids"] = [
+                        str(value) for value in fact.get("source_ids") or []
+                        if str(value) in allowed_source_ids
+                    ]
+    used_source_ids = {
+        str(source_id)
+        for trigger in result.get("news_trigger") or [] if isinstance(trigger, dict)
+        for source_id in trigger.get("source_ids") or []
+    }
+    used_source_ids.update(
+        str(source_id)
+        for section in result.get("sections") or []
+        for point in section.get("points") or []
+        for source_id in point.get("source_ids") or []
+    )
+    for section in result.get("sections") or []:
+        for point in section.get("points") or []:
+            fact_source_ids = {
+                str(source_id)
+                for fact in point.get("facts") or [] if isinstance(fact, dict)
+                for source_id in fact.get("source_ids") or []
+            }
+            point["source_ids"] = list(dict.fromkeys([
+                *(str(value) for value in point.get("source_ids") or []),
+                *sorted(fact_source_ids),
+            ]))
+            used_source_ids.update(fact_source_ids)
+    if not used_source_ids and original.get("sources"):
+        preferred = next(
+            (source for source in original["sources"] if source.get("is_current_trigger")),
+            original["sources"][0],
+        )
+        fallback_id = str(preferred.get("source_id"))
+        triggers = result.get("news_trigger") or []
+        if triggers and isinstance(triggers[0], dict):
+            triggers[0]["source_ids"] = [fallback_id]
+            used_source_ids.add(fallback_id)
+    result["sources"] = [
+        copy.deepcopy(source) for source in original.get("sources", [])
+        if str(source.get("source_id")) in used_source_ids
+    ]
+    validate_revision(original, result)
+    result.setdefault("editorial_quality", {})
+    return result
+
+
+def request_valid_revision(
+    args: argparse.Namespace,
+    messages: list[dict[str, str]],
+    original: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, str]]]:
+    conversation = list(messages)
+    response = call_deepseek(args, conversation)
+    revised = build_topic(original, response.get("revised_topic") or {})
+    return response, revised, conversation
+
+
+def call_deepseek(args: argparse.Namespace, messages: list[dict[str, str]]) -> dict[str, Any]:
+    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("DEEPSEEK_API_KEY is not set")
+    body = {
+        "model": args.model,
+        "messages": messages,
+        "temperature": 0,
+        "thinking": {"type": "disabled"},
+        "response_format": {"type": "json_object"},
+        "max_tokens": args.max_tokens,
+    }
+    last = ""
+    for attempt in range(args.retries + 1):
+        try:
+            response = requests.post(
+                args.base_url.rstrip("/") + "/chat/completions",
+                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                json=body,
+                timeout=(15, args.timeout),
+            )
+            response.raise_for_status()
+            content = str(response.json()["choices"][0]["message"]["content"])
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())
+            parsed = json.loads(content)
+            if not isinstance(parsed, dict):
+                raise ValueError("DeepSeek response is not an object")
+            return parsed
+        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
+            last = str(exc)
+            if attempt >= args.retries:
+                break
+            time.sleep(min(20, 1.5 ** attempt))
+    raise RuntimeError(f"DeepSeek quality pass failed: {last}")
+
+
+def initial_system() -> str:
+    return """你是网易财经资深选题编辑，负责生成后质量改写，不负责重新选题。
+只修改写作表达，不改变topic_id、状态、选题结论、数字、来源、source_id或事实边界。
+只选择真正服务主线的对应信源；允许不用某条输入信源，但保留的source_id只能来自输入且必须绑定到其实际支持的段落，不得改名、新增或改写来源内容。
+参照范例的风格：多段短段落，每段不超过150字；每段开头用2至12个汉字概括本段；有唯一主线、明确矛盾、结果-原因-检验递进，权威信源围绕主线，写出深层经营问题。
+必须保留所有可核验数字的原口径，不得从范例借数字。输出严格JSON：
+{"topic_id":"...","comparison":{"gaps":["..."],"style_match":"..."},"revised_topic":{
+"suggested_title":"...","core_question":"...","thesis":"...","main_number":"...",
+"news_trigger":[{"conclusion":"段首总括","text":"不超过150字的段落","source_ids":["..."]}],
+"sections":[{"title":"结论式小标题","points":[{"label":"结论式小标题","facts":[{"conclusion":"段首总括","data":"不超过150字"}],"source_ids":["..."]}]}],
+"outline":["..."],"increment":"...","interview_direction":"..."}}"""
+
+
+def final_system() -> str:
+    return """你是网易财经终稿编辑。保留此前DeepSeek改写和前文判断，逐条核对Codex复审意见；存在的问题必须改正，不存在的问题在issue_verdicts中标记exists:false，不得为了迎合意见制造事实。
+只修改写作字段，不改变topic_id、状态、数字、来源和source_id。每段不超过150字，段前有2至12字总括，主线和矛盾递进，正文清晰、短而密。输出严格JSON：
+只保留服务主线的信源；允许删去未使用信源，但不得新增、改名或改写source_id及来源内容。
+{"topic_id":"...","issue_verdicts":[{"issue":"...","exists":true,"action":"已修正/无需修正/无法修正"}],"revised_topic":{同第一轮revised_topic结构}}"""
+
+
+def topic_context(topic: dict[str, Any], word_text: str, exemplar: str) -> str:
+    sources = [
+        {k: source.get(k) for k in ("source_id", "name", "title", "published_at", "url", "supports", "quote", "source_use", "relevance_note")}
+        for source in topic.get("sources", [])
+    ]
+    return json.dumps({
+        "topic": topic,
+        "corresponding_sources": sources,
+        "current_word_text": word_text,
+        "editorial_exemplar": exemplar,
+    }, ensure_ascii=False)
+
+
+def run_initial(args: argparse.Namespace) -> None:
+    payload = load_json(Path(args.input))
+    selected_ids = set(args.topic_id or [])
+    topics = [
+        t for t in payload.get("topics", [])
+        if t.get("status") in {"submitted", "approved", "published"}
+        and (not selected_ids or str(t.get("topic_id")) in selected_ids)
+    ]
+    if selected_ids - {str(t.get("topic_id")) for t in topics}:
+        raise ValueError("one or more --topic-id values are not publishable topics in the input")
+    exemplar = Path(args.exemplar).read_text(encoding="utf-8")
+    word_text = read_docx(Path(args.draft_docx))
+    analyses: list[dict[str, Any]] = []
+    revised_topics: list[dict[str, Any]] = []
+    for topic in topics:
+        response, revised, _conversation = request_valid_revision(args, [
+            {"role": "system", "content": initial_system()},
+            {"role": "user", "content": topic_context(topic, word_text, exemplar)},
+        ], topic)
+        analyses.append({"topic_id": topic["topic_id"], "response": response, "created_at": now_iso()})
+        revised_topics.append(revised)
+    output_payload = copy.deepcopy(payload)
+    by_id = {t["topic_id"]: t for t in revised_topics}
+    output_payload["topics"] = [by_id.get(t["topic_id"], t) for t in payload.get("topics", [])]
+    output_payload["editorial_quality"] = {"stage": "deepseek_initial", "created_at": now_iso()}
+    write_json(Path(args.output), output_payload)
+    write_json(Path(args.audit), {"stage": "deepseek_initial", "topics": analyses, "created_at": now_iso()})
+
+
+def run_final(args: argparse.Namespace) -> None:
+    payload = load_json(Path(args.input))
+    source_payload = load_json(Path(args.source_input)) if args.source_input else payload
+    first = load_json(Path(args.first_audit))
+    codex = load_json(Path(args.codex_review))
+    exemplar = Path(args.exemplar).read_text(encoding="utf-8")
+    review_by_id = {str(item.get("topic_id")): item for item in codex.get("reviews", [])}
+    first_by_id = {str(item.get("topic_id")): item for item in first.get("topics", [])}
+    source_by_id = {str(item.get("topic_id")): item for item in source_payload.get("topics", [])}
+    final_audit = []
+    selected_ids = set(args.topic_id or [])
+    for index, topic in enumerate(payload.get("topics", [])):
+        if topic.get("status") not in {"submitted", "approved", "published"}:
+            continue
+        if selected_ids and str(topic.get("topic_id")) not in selected_ids:
+            continue
+        previous = first_by_id.get(str(topic["topic_id"]), {})
+        validation_topic = copy.deepcopy(topic)
+        source_topic = source_by_id.get(str(topic["topic_id"]))
+        if source_topic:
+            validation_topic["sources"] = copy.deepcopy(source_topic.get("sources", []))
+        initial_response = previous.get("response") or {}
+        review = review_by_id.get(str(topic["topic_id"]))
+        if not review:
+            raise ValueError(f"Codex review missing for {topic['topic_id']}")
+        messages = [
+            {"role": "system", "content": final_system()},
+            {"role": "user", "content": topic_context(validation_topic, read_docx(Path(args.draft_docx)), exemplar)},
+            {"role": "assistant", "content": json.dumps(initial_response, ensure_ascii=False)},
+            {"role": "user", "content": json.dumps({"codex_review": review, "instruction": "逐条判断这些问题是否存在，存在就改正，不存在标注不存在；保留DeepSeek前文后输出终稿。"}, ensure_ascii=False)},
+        ]
+        response, revised, _conversation = request_valid_revision(args, messages, validation_topic)
+        payload["topics"][index] = revised
+        final_audit.append({"topic_id": topic["topic_id"], "response": response, "created_at": now_iso()})
+    payload["editorial_quality"] = {"stage": "deepseek_final", "created_at": now_iso(), "codex_review": str(Path(args.codex_review))}
+    write_json(Path(args.output), payload)
+    write_json(Path(args.audit), {"stage": "deepseek_final", "topics": final_audit, "created_at": now_iso()})
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stage", choices=("initial", "final"), required=True)
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--audit", required=True)
+    parser.add_argument("--exemplar", required=True)
+    parser.add_argument("--draft-docx", required=True)
+    parser.add_argument("--first-audit")
+    parser.add_argument("--codex-review")
+    parser.add_argument("--source-input", help="original audited payload used as the final-stage source catalog")
+    parser.add_argument("--topic-id", action="append", default=[], help="limit rewriting to one or more topic IDs")
+    parser.add_argument("--base-url", default="https://api.deepseek.com")
+    parser.add_argument("--model", default="deepseek-v4-flash")
+    parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--retries", type=int, default=3)
+    parser.add_argument("--max-tokens", type=int, default=8000)
+    args = parser.parse_args()
+    if args.stage == "initial":
+        run_initial(args)
+    else:
+        if not args.first_audit or not args.codex_review:
+            parser.error("final stage requires --first-audit and --codex-review")
+        run_final(args)
+
+
+if __name__ == "__main__":
+    main()
