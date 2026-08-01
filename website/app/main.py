@@ -322,6 +322,8 @@ def page_rankings(request: Request):
 
 def _ranking_window(anchor: str, period: str) -> tuple[datetime, datetime]:
     current = datetime.strptime(_valid_date(anchor), "%Y-%m-%d")
+    if period == "day":
+        return current, current
     if period == "week":
         start = current - timedelta(days=current.weekday())
         return start, start + timedelta(days=6)
@@ -329,7 +331,7 @@ def _ranking_window(anchor: str, period: str) -> tuple[datetime, datetime]:
         start = current.replace(day=1)
         next_month = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
         return start, next_month - timedelta(days=1)
-    raise HTTPException(400, "period 仅支持 week/month")
+    raise HTTPException(400, "period 仅支持 day/week/month")
 
 
 @app.get("/api/company-rankings")
@@ -440,17 +442,18 @@ def api_summary(date: str):
 
 
 @app.get("/api/search")
-def api_search(q: str, limit: int = 50):
+def api_search(q: str, limit: int | None = None):
     query = (q or "").strip()
     if len(query) < 2:
         raise HTTPException(400, "关键词至少2个字符")
     if len(query) > 100:
         raise HTTPException(400, "关键词不能超过100个字符")
-    limit = max(1, min(int(limit), 100))
+    if limit is not None:
+        limit = max(1, min(int(limit), 5000))
     result = db.search_ledger(query, limit)
     result.update({
         "query": query,
-        "jobs": db.search_jobs(query, min(limit, 20)),
+        "jobs": db.search_jobs(query, limit),
     })
     return result
 

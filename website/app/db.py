@@ -139,7 +139,7 @@ def _like_pattern(value: str) -> str:
     return f"%{escaped}%"
 
 
-def search_ledger(query: str, limit: int = 50) -> dict:
+def search_ledger(query: str, limit: int | None = None) -> dict:
     """Search source material and topic outcomes without mutating the ledger."""
     if not ledger_exists():
         return {"materials": [], "sources": [], "topics": [], "ledger_missing": True}
@@ -169,6 +169,8 @@ def search_ledger(query: str, limit: int = 50) -> dict:
             "LEFT JOIN topics dt ON dt.topic_id = d.topic_id"
             if has_dispositions else ""
         )
+        limit_sql = " LIMIT ?" if limit is not None else ""
+        limit_args = (limit,) if limit is not None else ()
         materials = _rows(conn, f"""
             WITH matched AS (
               SELECT r.result_id, r.search_date, r.query, r.channel, r.source_channel,
@@ -190,8 +192,8 @@ def search_ledger(query: str, limit: int = 50) -> dict:
             SELECT * FROM matched WHERE row_rank = 1
             ORDER BY CASE decision WHEN 'include' THEN 0 WHEN 'exclude' THEN 1 ELSE 2 END,
                      published_at DESC, result_id
-            LIMIT ?
-        """, (pattern, pattern, pattern, pattern, pattern, pattern, limit))
+            {limit_sql}
+        """, (pattern, pattern, pattern, pattern, pattern, pattern, *limit_args))
         sources = _rows(conn, f"""
             SELECT DISTINCT s.source_id, s.name, s.source_type, s.grade, s.title,
                    s.url, s.published_at, s.accessed_at, s.supports, s.quote_text,
@@ -204,8 +206,8 @@ def search_ledger(query: str, limit: int = 50) -> dict:
               OR s.quote_text {match} OR s.relevance_note {match}
               OR t.company {match} OR t.suggested_title {match}
             ORDER BY s.grade, s.published_at DESC, s.source_id
-            LIMIT ?
-        """, (pattern, pattern, pattern, pattern, pattern, pattern, pattern, limit))
+            {limit_sql}
+        """, (pattern, pattern, pattern, pattern, pattern, pattern, pattern, *limit_args))
         topics = _rows(conn, f"""
             SELECT t.topic_id, t.discovered_date, t.company, t.industry, t.event_type,
                    t.latest_event, t.suggested_title, t.status, t.grade,
@@ -231,8 +233,8 @@ def search_ledger(query: str, limit: int = 50) -> dict:
               OR t.dedupe_conclusion {match}
             ORDER BY CASE WHEN t.status IN ('submitted','approved','published') THEN 1 ELSE 0 END,
                      t.discovered_date DESC, t.score_total DESC, t.topic_id
-            LIMIT ?
-        """, (pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, limit))
+            {limit_sql}
+        """, (pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, *limit_args))
 
     final_statuses = {"submitted", "approved", "published"}
     pending_statuses = {"candidate", "needs_verification", "shortlisted"}
@@ -523,16 +525,20 @@ def completed_outline_jobs(biz_date: str) -> list:
         """, (biz_date,))
 
 
-def search_jobs(query: str, limit: int = 20) -> list:
+def search_jobs(query: str, limit: int | None = None) -> list:
     pattern = _like_pattern(query)
+    limit_sql = " LIMIT ?" if limit is not None else ""
+    args = [pattern]
+    if limit is not None:
+        args.append(limit)
     with website() as conn:
-        return _rows(conn, """
+        return _rows(conn, f"""
             SELECT job_id, job_type, biz_date, status, user_instruction,
                    error_text, created_at, started_at, finished_at
             FROM job_runs
             WHERE user_instruction LIKE ? ESCAPE '\\'
-            ORDER BY created_at DESC LIMIT ?
-        """, (pattern, limit))
+            ORDER BY created_at DESC{limit_sql}
+        """, args)
 
 
 def queued_count() -> int:

@@ -114,6 +114,22 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertIn("入选依据", selected_topic["outcome_reason"])
         self.assertIn("网易财经", selected_topic["outcome_reason"])
 
+    def test_ledger_search_is_unlimited_by_default_and_can_be_limited(self) -> None:
+        empty = {"materials": [], "sources": [], "topics": [], "ledger_missing": False}
+        with patch("app.main.db.search_ledger", return_value=empty) as search_ledger, \
+             patch("app.main.db.search_jobs", return_value=[]) as search_jobs:
+            response = self.client.get("/api/search", params={"q": "测试"})
+            self.assertEqual(response.status_code, 200)
+            search_ledger.assert_called_once_with("测试", None)
+            search_jobs.assert_called_once_with("测试", None)
+
+        with patch("app.main.db.search_ledger", return_value=empty) as search_ledger, \
+             patch("app.main.db.search_jobs", return_value=[]) as search_jobs:
+            response = self.client.get("/api/search", params={"q": "测试", "limit": 80})
+            self.assertEqual(response.status_code, 200)
+            search_ledger.assert_called_once_with("测试", 80)
+            search_jobs.assert_called_once_with("测试", 80)
+
     def test_ledger_page_contains_keyword_search(self) -> None:
         response = self.client.get("/ledger?q=东鹏饮料")
         self.assertEqual(response.status_code, 200)
@@ -437,6 +453,17 @@ class TopicOpsAppTests(unittest.TestCase):
             self.assertEqual(payload["unique_included_materials"], 1)
             self.assertEqual(payload["rankings"][0]["company"], "测试公司")
             self.assertEqual(payload["rankings"][0]["source_count"], 1)
+
+            with patch("app.main.config.outputs_dir", side_effect=lambda day: str(root / day)):
+                response = self.client.get(
+                    "/api/company-rankings?period=day&date=2026-07-31"
+                )
+            self.assertEqual(response.status_code, 200)
+            day_payload = response.json()
+            self.assertEqual(day_payload["start"], "2026-07-31")
+            self.assertEqual(day_payload["end"], "2026-07-31")
+            self.assertEqual(day_payload["covered_days"], ["2026-07-31"])
+            self.assertEqual(day_payload["rankings"][0]["source_count"], 1)
 
     def test_job_detail_page_is_addressable(self) -> None:
         jobs = self.client.get("/api/jobs?limit=1").json()["jobs"]
