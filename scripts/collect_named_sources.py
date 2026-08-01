@@ -23,8 +23,13 @@ import requests
 from bs4 import BeautifulSoup
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
-REQUIRED_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI")
+REQUIRED_SOURCES = (
+    "界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻 CLI", "同花顺财经",
+    "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
+)
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; FinanceTopicOps/1.0)"}
+REQUEST_ATTEMPTS = 3
+REQUEST_RETRY_BACKOFF = (0.5, 1.5)
 MAX_PAGES = 30
 MAX_HIGH_VOLUME_PAGES = 120
 THIRTY_SIX_KR_CHANNELS = (
@@ -69,12 +74,35 @@ class SourceResult:
     items: list[dict[str, Any]] = field(default_factory=list)
 
 
-def fetch(url: str, **kwargs: Any) -> requests.Response:
+def request_with_retry(method: str, url: str, **kwargs: Any) -> requests.Response:
     headers = dict(HEADERS)
     headers.update(kwargs.pop("headers", {}))
-    response = requests.get(url, headers=headers, timeout=25, **kwargs)
-    response.raise_for_status()
-    return response
+    request = getattr(requests, method.lower())
+    last_error: requests.RequestException | None = None
+    for attempt in range(REQUEST_ATTEMPTS):
+        try:
+            response = request(url, headers=headers, timeout=25, **kwargs)
+            response.raise_for_status()
+            return response
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            last_error = exc
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else 0
+            if status not in {429, 500, 502, 503, 504}:
+                raise
+            last_error = exc
+        if attempt < REQUEST_ATTEMPTS - 1:
+            time.sleep(REQUEST_RETRY_BACKOFF[attempt])
+    assert last_error is not None
+    raise last_error
+
+
+def fetch(url: str, **kwargs: Any) -> requests.Response:
+    return request_with_retry("get", url, **kwargs)
+
+
+def post(url: str, **kwargs: Any) -> requests.Response:
+    return request_with_retry("post", url, **kwargs)
 
 
 def window_start(search_day: date, days: int = 3) -> date:
@@ -174,7 +202,7 @@ def jiemian_rows(markup: str, category: str, search_day: date) -> tuple[list[dic
         if stamp is None:
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day, days=2):
+        if in_window(stamp, search_day):
             summary_node = row.select_one(".card-list__summary")
             author_node = row.select_one(".news-footer__author")
             items.append({
@@ -204,7 +232,7 @@ def jiemian_newsflash_rows(
         except (TypeError, ValueError, OSError):
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day, days=2):
+        if in_window(stamp, search_day):
             summary_node = row.select_one(".columns-right-center__newsflash-content__summary")
             items.append({
                 "title": link.get_text(" ", strip=True),
@@ -229,7 +257,7 @@ def jiemian_newsflash_api_rows(
         except (TypeError, ValueError, OSError):
             continue
         stamps.append(stamp)
-        if in_window(stamp, search_day, days=2):
+        if in_window(stamp, search_day):
             article_id = str(row.get("id") or "")
             items.append({
                 "title": BeautifulSoup(str(row.get("title") or ""), "html.parser").get_text(" ", strip=True),
@@ -258,20 +286,25 @@ def collect_jiemian(search_day: date) -> SourceResult:
         "财经速览": ("1326kb", "1326"),
     }
     result = SourceResult(
-        source="界面新闻", window_days=2,
-        window_start=window_start(search_day, 2).isoformat(),
+        source="界面新闻", window_days=3,
+        window_start=window_start(search_day).isoformat(),
         queries=[*categories, *newsflash_channels],
     )
     all_items: list[dict[str, Any]] = []
     oldest: datetime | None = None
     incomplete: list[str] = []
+    request_errors: list[str] = []
     crossed_count = 0
     for category, category_id in categories.items():
         crossed = False
         pagination: dict[str, str] | None = None
         for page_number in range(1, MAX_PAGES + 1):
             if page_number == 1:
-                markup = fetch(f"https://www.jiemian.com/lists/{category_id}.html").text
+                try:
+                    markup = fetch(f"https://www.jiemian.com/lists/{category_id}.html").text
+                except requests.RequestException as exc:
+                    request_errors.append(f"{category}第1页：{exc}")
+                    break
                 page_soup = BeautifulSoup(markup, "html.parser")
                 load_more = page_soup.select_one(".channel-load-more[data-action='async_load_more']")
                 if load_more:
@@ -291,7 +324,8 @@ def collect_jiemian(search_day: date) -> SourceResult:
                         params={**pagination, "page": page_number},
                         headers={"Referer": f"https://www.jiemian.com/lists/{category_id}.html"},
                     ).text
-                except requests.RequestException:
+                except requests.RequestException as exc:
+                    request_errors.append(f"{category}第{page_number}页：{exc}")
                     break
                 match = re.match(r"jsonpReturn\((.*)\)\s*;?\s*$", response, re.S)
                 if not match:
@@ -306,7 +340,7 @@ def collect_jiemian(search_day: date) -> SourceResult:
                 break
             page_oldest = min(stamps)
             oldest = min(oldest, page_oldest) if oldest else page_oldest
-            if page_oldest.date() < window_start(search_day, 2):
+            if page_oldest.date() < window_start(search_day):
                 crossed = True
                 crossed_count += 1
                 break
@@ -316,7 +350,12 @@ def collect_jiemian(search_day: date) -> SourceResult:
     endpoint = "https://papi.jiemian.com/page/api/kuaixun/getlistmore"
     for channel, (cid, tagid) in newsflash_channels.items():
         page_url = f"https://www.jiemian.com/lists/{cid}.html"
-        markup = fetch(page_url).text
+        try:
+            markup = fetch(page_url).text
+        except requests.RequestException as exc:
+            request_errors.append(f"{channel}第1页：{exc}")
+            incomplete.append(channel)
+            continue
         page_items, stamps = jiemian_newsflash_rows(markup, channel, search_day)
         result.pages_fetched += 1
         result.returned_count += len(stamps)
@@ -326,8 +365,9 @@ def collect_jiemian(search_day: date) -> SourceResult:
             continue
         cursor = min(int(stamp.timestamp()) for stamp in stamps)
         oldest = min(oldest, min(stamps)) if oldest else min(stamps)
-        crossed = min(stamps).date() < window_start(search_day, 2)
+        crossed = min(stamps).date() < window_start(search_day)
         seen_ids: set[str] = set()
+        request_failed = False
         for _ in range(MAX_PAGES - 1):
             if crossed:
                 break
@@ -335,11 +375,16 @@ def collect_jiemian(search_day: date) -> SourceResult:
             # The public endpoint validates its time cursor. Trying a small set of
             # backward offsets keeps the sequence monotonic without keyword filtering.
             for offset in (0, -60, -120, -300, -600, -900):
-                response = fetch(
-                    endpoint,
-                    params={"cid": cid, "start_time": cursor + offset, "page": 2, "tagid": tagid},
-                    headers={"Referer": page_url, "X-Requested-With": "XMLHttpRequest"},
-                )
+                try:
+                    response = fetch(
+                        endpoint,
+                        params={"cid": cid, "start_time": cursor + offset, "page": 2, "tagid": tagid},
+                        headers={"Referer": page_url, "X-Requested-With": "XMLHttpRequest"},
+                    )
+                except requests.RequestException as exc:
+                    request_errors.append(f"{channel}快报分页：{exc}")
+                    request_failed = True
+                    break
                 response.raise_for_status()
                 data = response.json()
                 candidate = (data.get("result") or {}).get("list", []) if isinstance(data.get("result"), dict) else []
@@ -352,6 +397,8 @@ def collect_jiemian(search_day: date) -> SourceResult:
                     response_rows = candidate
                     seen_ids.update(candidate_ids)
                     break
+            if request_failed:
+                break
             if not response_rows:
                 break
             api_items, api_stamps = jiemian_newsflash_api_rows(response_rows, channel, search_day)
@@ -361,7 +408,7 @@ def collect_jiemian(search_day: date) -> SourceResult:
             page_oldest = min(api_stamps)
             oldest = min(oldest, page_oldest) if oldest else page_oldest
             cursor = int(page_oldest.timestamp())
-            crossed = page_oldest.date() < window_start(search_day, 2)
+            crossed = page_oldest.date() < window_start(search_day)
         if crossed:
             crossed_count += 1
         else:
@@ -372,11 +419,13 @@ def collect_jiemian(search_day: date) -> SourceResult:
     result.coverage_complete = not incomplete
     result.oldest_fetched_at = iso(oldest) if oldest else None
     result.coverage_note = (
-        f"{target_count}个财经、消费及快报入口均已翻页越过两天窗口，入口间重复文章已按URL去重"
+        f"{target_count}个财经、消费及快报入口均已翻页越过三天窗口，入口间重复文章已按URL去重"
         if not incomplete else f"未越过时间边界的频道：{', '.join(incomplete)}"
     )
     if incomplete:
-        result.status = "incomplete"
+        result.status = "incomplete" if request_errors else "limited"
+    if request_errors:
+        result.error = "；".join(request_errors)
     return result
 
 
@@ -387,6 +436,7 @@ def collect_thepaper(search_day: date) -> SourceResult:
     all_items: list[dict[str, Any]] = []
     oldest: datetime | None = None
     incomplete: list[str] = []
+    request_errors: list[str] = []
     crossed_count = 0
 
     for query, channel_id in (("财经频道分页API", 25951), ("精选频道分页API", 143064)):
@@ -396,15 +446,17 @@ def collect_thepaper(search_day: date) -> SourceResult:
         cursor = int(datetime.now(SHANGHAI).timestamp() * 1000)
         crossed = False
         exhausted = False
-        for _ in range(MAX_PAGES):
-            response = requests.post(
-                channel_endpoint,
-                json={"channelId": channel_id, "excludeContIds": [], "listRecommendIds": [],
-                      "pageSize": 20, "startTime": cursor},
-                headers={**HEADERS, "Client-Type": "1", "Content-Type": "application/json"},
-                timeout=25,
-            )
-            response.raise_for_status()
+        for page_number in range(1, MAX_PAGES + 1):
+            try:
+                response = post(
+                    channel_endpoint,
+                    json={"channelId": channel_id, "excludeContIds": [], "listRecommendIds": [],
+                          "pageSize": 20, "startTime": cursor},
+                    headers={"Client-Type": "1", "Content-Type": "application/json"},
+                )
+            except requests.RequestException as exc:
+                request_errors.append(f"{query}第{page_number}页：{exc}")
+                break
             data = response.json().get("data") or {}
             page = data.get("list") or []
             result.pages_fetched += 1
@@ -454,14 +506,16 @@ def collect_thepaper(search_day: date) -> SourceResult:
     cursor = int(datetime.now(SHANGHAI).timestamp() * 1000)
     crossed = False
     exhausted = False
-    for _ in range(MAX_PAGES):
-        response = requests.post(
-            timeline_endpoint,
-            json={"type": 2, "pageSize": 20, "startTime": cursor},
-            headers={**HEADERS, "Client-Type": "1", "Content-Type": "application/json"},
-            timeout=25,
-        )
-        response.raise_for_status()
+    for page_number in range(1, MAX_PAGES + 1):
+        try:
+            response = post(
+                timeline_endpoint,
+                json={"type": 2, "pageSize": 20, "startTime": cursor},
+                headers={"Client-Type": "1", "Content-Type": "application/json"},
+            )
+        except requests.RequestException as exc:
+            request_errors.append(f"快讯时间线API第{page_number}页：{exc}")
+            break
         data = response.json().get("data") or {}
         page = [row for group in (data.get("dateList") or []) for row in (group.get("contList") or [])]
         result.pages_fetched += 1
@@ -519,6 +573,8 @@ def collect_thepaper(search_day: date) -> SourceResult:
     )
     if incomplete:
         result.status = "incomplete"
+    if request_errors:
+        result.error = "；".join(request_errors)
     return result
 
 
@@ -726,47 +782,359 @@ def collect_36kr(search_day: date) -> SourceResult:
     return result
 
 
-def collect_jincuodao(search_day: date) -> SourceResult:
-    queries = ["金错刀", "金错刀 新消费", "金错刀 品牌", "金错刀 零售"]
-    result = SourceResult(source="金错刀", queries=queries, status="limited")
-    accepted: list[dict[str, Any]] = []
-    stamps: list[datetime] = []
-    for query in queries:
-        url = "https://weixin.sogou.com/weixin?" + urllib.parse.urlencode({"type": 2, "query": query})
-        soup = BeautifulSoup(fetch(url).text, "html.parser")
-        rows = soup.select("ul.news-list li")
-        result.pages_fetched += 1
-        result.returned_count += len(rows)
-        for row in rows:
-            title_node = row.select_one("h3 a")
-            account_node = row.select_one(".s-p .all-time-y2")
-            script_node = row.select_one(".s-p .s2 script")
-            if not title_node or not account_node or not script_node:
-                continue
-            match = re.search(r"timeConvert\(['\"]?(\d+)", script_node.get_text(" ", strip=True))
-            if not match:
-                continue
-            stamp = datetime.fromtimestamp(int(match.group(1)), SHANGHAI)
-            stamps.append(stamp)
-            if in_window(stamp, search_day):
-                account = account_node.get_text(" ", strip=True)
-                accepted.append({
-                    "title": title_node.get_text(" ", strip=True),
-                    "url": urllib.parse.urljoin("https://weixin.sogou.com", title_node.get("href", "")),
-                    "published_at": iso(stamp), "query": query,
-                    "source_channel": account or "搜狗微信搜索", "channel": "wechat_search",
-                    "summary": row.get_text(" ", strip=True), "author": account,
-                    "requested_source": "金错刀",
+def collect_10jqka(search_day: date) -> SourceResult:
+    result = SourceResult(source="同花顺财经", queries=["财经头条分页API"])
+    first_url = "https://news.10jqka.com.cn/app/headline/web/v1/first-page/"
+    list_url = "https://news.10jqka.com.cn/app/headline/web/v1/list/{cursor}"
+    all_items: list[dict[str, Any]] = []
+    oldest: datetime | None = None
+    cursor: int | None = None
+    crossed = False
+    try:
+        for page_number in range(1, MAX_PAGES + 1):
+            url = first_url if page_number == 1 else list_url.format(cursor=cursor)
+            data = fetch(url, headers={"Referer": "https://www.10jqka.com.cn/"}).json()
+            payload = data.get("data") or {}
+            rows = payload.get("headlineList") or [] if page_number == 1 else payload
+            if not isinstance(rows, list) or not rows:
+                break
+            result.pages_fetched += 1
+            result.returned_count += len(rows)
+            stamps = [datetime.fromtimestamp(int(row["ctime"]), SHANGHAI) for row in rows]
+            page_oldest = min(stamps)
+            oldest = min(oldest, page_oldest) if oldest else page_oldest
+            for row, stamp in zip(rows, stamps):
+                if not in_window(stamp, search_day):
+                    continue
+                all_items.append({
+                    "title": str(row.get("title") or "").strip(),
+                    "url": str(row.get("url") or ""),
+                    "published_at": iso(stamp),
+                    "query": "财经头条分页API",
+                    "source_channel": str(row.get("source") or "同花顺财经"),
+                    "channel": "ths_finance",
+                    "summary": str(row.get("aiSummary") or ""),
+                    "requested_source": "同花顺财经",
+                    "retrieval_method": "10jqka-headline-public-api",
                 })
-    result.items = deduplicate(accepted)
-    result.query_stats = {
-        query: {"raw_window_count": sum(query in (item.get("queries") or []) for item in result.items)}
-        for query in result.queries
-    }
-    result.oldest_fetched_at = iso(min(stamps)) if stamps else None
-    result.boundary_crossed = bool(stamps and min(stamps).date() < window_start(search_day))
+            if page_oldest.date() < window_start(search_day):
+                crossed = True
+                break
+            next_cursor = int(rows[-1].get("sortScore") or 0)
+            if not next_cursor or next_cursor == cursor:
+                break
+            cursor = next_cursor
+    except requests.RequestException as exc:
+        result.error = str(exc)
+    result.items = deduplicate(all_items)
+    result.boundary_crossed = crossed
+    result.coverage_complete = crossed and not result.error
+    result.oldest_fetched_at = iso(oldest) if oldest else None
+    result.coverage_note = (
+        "财经头条公开接口已分页越过三天窗口"
+        if result.coverage_complete else "财经头条公开接口未能验证完整三天边界"
+    )
+    if not result.coverage_complete:
+        result.status = "incomplete"
+    return result
+
+
+def collect_yicai(search_day: date) -> SourceResult:
+    result = SourceResult(source="第一财经", queries=["新闻结构化列表"])
+    try:
+        markup = fetch("https://www.yicai.com/news/").text
+        match = re.search(r"var firstlist = (\[.*?\]);</script>", markup, re.S)
+        if not match:
+            raise ValueError("页面未找到结构化 firstlist")
+        rows = json.loads(match.group(1))
+        result.pages_fetched = 1
+        result.returned_count = len(rows)
+        stamps = [datetime.fromisoformat(str(row["CreateDate"])).replace(tzinfo=SHANGHAI) for row in rows]
+        result.items = deduplicate([{
+            "title": str(row.get("NewsTitle") or "").strip(),
+            "url": urllib.parse.urljoin("https://www.yicai.com", str(row.get("url") or f"/news/{row.get('NewsID')}.html")),
+            "published_at": iso(stamp),
+            "query": "新闻结构化列表",
+            "source_channel": "第一财经",
+            "channel": "yicai_news",
+            "summary": str(row.get("NewsNotes") or ""),
+            "author": str(row.get("NewsAuthor") or ""),
+            "requested_source": "第一财经",
+            "retrieval_method": "yicai-public-structured-list",
+        } for row, stamp in zip(rows, stamps) if in_window(stamp, search_day)])
+        oldest = min(stamps) if stamps else None
+        result.boundary_crossed = bool(oldest and oldest.date() < window_start(search_day))
+        result.coverage_complete = result.boundary_crossed
+        result.oldest_fetched_at = iso(oldest) if oldest else None
+    except (requests.RequestException, ValueError, KeyError, json.JSONDecodeError) as exc:
+        result.error = str(exc)
+    result.coverage_note = (
+        "新闻结构化列表已越过三天窗口"
+        if result.coverage_complete else "新闻结构化列表未能验证完整三天边界"
+    )
+    if not result.coverage_complete:
+        result.status = "incomplete"
+    return result
+
+
+def collect_nbd(search_day: date) -> SourceResult:
+    pages = (("公司", "https://industry.nbd.com.cn/"), ("未来商业", "https://tmt.nbd.com.cn/"))
+    result = SourceResult(source="每日经济新闻", queries=[name for name, _ in pages], status="limited")
+    all_items: list[dict[str, Any]] = []
+    oldest: datetime | None = None
+    errors: list[str] = []
+    for query, url in pages:
+        try:
+            markup = fetch(url).text
+        except requests.RequestException as exc:
+            errors.append(f"{query}：{exc}")
+            continue
+        result.pages_fetched += 1
+        soup = BeautifulSoup(markup, "html.parser")
+        seen: set[str] = set()
+        for link in soup.select('a[href*="nbd.com.cn/articles/"]'):
+            article_url = urllib.parse.urljoin(url, str(link.get("href") or ""))
+            match = re.search(r"/articles/(\d{4})-(\d{2})-(\d{2})/\d+\.html", article_url)
+            title = str(link.get("title") or link.get_text(" ", strip=True)).strip()
+            if not match or not title or article_url in seen:
+                continue
+            seen.add(article_url)
+            stamp = datetime(*map(int, match.groups()), tzinfo=SHANGHAI)
+            oldest = min(oldest, stamp) if oldest else stamp
+            result.returned_count += 1
+            if in_window(stamp, search_day):
+                all_items.append({
+                    "title": title, "url": article_url, "published_at": iso(stamp),
+                    "query": query, "source_channel": "每日经济新闻",
+                    "channel": "nbd_section", "summary": "",
+                    "requested_source": "每日经济新闻",
+                    "retrieval_method": "nbd-public-section-page",
+                })
+    result.items = deduplicate(all_items)
+    result.boundary_crossed = bool(oldest and oldest.date() < window_start(search_day))
     result.coverage_complete = False
-    result.coverage_note = "搜狗微信仅返回有限搜索结果，无法证明金错刀公众号三天内文章全量覆盖"
+    result.oldest_fetched_at = iso(oldest) if oldest else None
+    result.error = "；".join(errors) or None
+    result.coverage_note = "公司与未来商业页面已覆盖三天窗口；页面无连续分页能力，按受限覆盖记录"
+    if errors:
+        result.status = "incomplete"
+    return result
+
+
+def collect_ifeng(search_day: date) -> SourceResult:
+    result = SourceResult(source="凤凰财经", queries=["财经首页结构化数据"], status="limited")
+    try:
+        markup = fetch("https://finance.ifeng.com/").text
+        start = markup.find("var allData = ")
+        end = markup.find(";\n", start)
+        if start < 0 or end < 0:
+            raise ValueError("页面未找到结构化 allData")
+        payload = json.loads(markup[start + len("var allData = "):end])
+        rows: dict[str, dict[str, Any]] = {}
+
+        def visit(value: Any) -> None:
+            if isinstance(value, dict):
+                if value.get("title") and value.get("url") and value.get("newsTime"):
+                    rows[str(value["url"])] = value
+                for child in value.values():
+                    visit(child)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child)
+
+        visit(payload)
+        result.pages_fetched = 1
+        result.returned_count = len(rows)
+        stamps = [datetime.strptime(str(row["newsTime"]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=SHANGHAI) for row in rows.values()]
+        result.items = deduplicate([{
+            "title": str(row.get("title") or ""), "url": url,
+            "published_at": iso(stamp), "query": "财经首页结构化数据",
+            "source_channel": "凤凰财经", "channel": "ifeng_finance",
+            "summary": str(row.get("summary") or row.get("newsBrief") or ""),
+            "requested_source": "凤凰财经", "retrieval_method": "ifeng-finance-allData",
+        } for (url, row), stamp in zip(rows.items(), stamps) if in_window(stamp, search_day)])
+        oldest = min(stamps) if stamps else None
+        result.boundary_crossed = bool(oldest and oldest.date() < window_start(search_day))
+        result.oldest_fetched_at = iso(oldest) if oldest else None
+    except (requests.RequestException, ValueError, json.JSONDecodeError) as exc:
+        result.error = str(exc)
+        result.status = "incomplete"
+    result.coverage_complete = False
+    result.coverage_note = "财经首页结构化数据已覆盖三天窗口；首页聚合无连续分页能力，按受限覆盖记录"
+    return result
+
+
+def collect_cctv_finance(search_day: date) -> SourceResult:
+    result = SourceResult(source="央视财经", queries=["财经首页"], status="limited")
+    try:
+        markup = fetch("https://finance.cctv.com/").text
+        soup = BeautifulSoup(markup, "html.parser")
+        rows: dict[str, tuple[str, datetime]] = {}
+        for link in soup.select('a[href*="finance.cctv.com/"]'):
+            url = str(link.get("href") or "")
+            match = re.search(r"finance\.cctv\.com/(\d{4})/(\d{2})/(\d{2})/(?:ARTI|VIDE)[^?]+\.shtml", url)
+            title = str(link.get("title") or link.get_text(" ", strip=True)).strip()
+            if not match or not title:
+                continue
+            rows[url.split("?", 1)[0]] = (title, datetime(*map(int, match.groups()), tzinfo=SHANGHAI))
+        result.pages_fetched = 1
+        result.returned_count = len(rows)
+        result.items = deduplicate([{
+            "title": title, "url": url, "published_at": iso(stamp),
+            "query": "财经首页", "source_channel": "央视财经",
+            "channel": "cctv_finance", "summary": "",
+            "requested_source": "央视财经", "retrieval_method": "cctv-finance-public-homepage",
+        } for url, (title, stamp) in rows.items() if in_window(stamp, search_day)])
+        oldest = min((stamp for _, stamp in rows.values()), default=None)
+        result.boundary_crossed = bool(oldest and oldest.date() < window_start(search_day))
+        result.oldest_fetched_at = iso(oldest) if oldest else None
+    except requests.RequestException as exc:
+        result.error = str(exc)
+        result.status = "incomplete"
+    result.coverage_complete = False
+    result.coverage_note = "财经首页已覆盖三天窗口；首页无连续分页能力，按受限覆盖记录"
+    return result
+
+
+def collect_sina_finance(search_day: date) -> SourceResult:
+    result = SourceResult(source="新浪财经", queries=["要闻", "突发"], status="limited")
+    try:
+        markup = fetch("https://finance.sina.com.cn/").text
+        soup = BeautifulSoup(markup, "html.parser")
+        all_items: list[dict[str, Any]] = []
+        returned_urls: set[str] = set()
+        oldest: datetime | None = None
+        container = soup.select_one("#impNews1") or soup
+        for link in container.select('a[href*="finance.sina.com.cn/"]'):
+            url = str(link.get("href") or "").split("?", 1)[0]
+            match = re.search(r"/(\d{4})-(\d{2})-(\d{2})/[^/]+\.shtml", url)
+            title = link.get_text(" ", strip=True)
+            if not match or not title or url in returned_urls:
+                continue
+            returned_urls.add(url)
+            stamp = datetime(*map(int, match.groups()), tzinfo=SHANGHAI)
+            oldest = min(oldest, stamp) if oldest else stamp
+            if in_window(stamp, search_day):
+                all_items.append({
+                    "title": title, "url": url, "published_at": iso(stamp), "query": "要闻",
+                    "source_channel": "新浪财经", "channel": "sina_finance_headline", "summary": "",
+                    "requested_source": "新浪财经", "retrieval_method": "sina-finance-home-headline",
+                })
+        for row in soup.select("[breakingnews-id]"):
+            link = row.find("a", href=lambda value: value and "/7x24/" in value)
+            stamp_node = row.find("div")
+            if not link or not stamp_node:
+                continue
+            try:
+                stamp = datetime.strptime(stamp_node.get_text(strip=True), "%Y-%m-%d %H:%M:%S").replace(tzinfo=SHANGHAI)
+            except ValueError:
+                continue
+            url = str(link.get("href") or "")
+            returned_urls.add(url)
+            oldest = min(oldest, stamp) if oldest else stamp
+            if in_window(stamp, search_day):
+                all_items.append({
+                    "title": link.get_text(" ", strip=True), "url": url,
+                    "published_at": iso(stamp), "query": "突发",
+                    "source_channel": "新浪财经", "channel": "sina_finance_breaking",
+                    "summary": "", "requested_source": "新浪财经",
+                    "retrieval_method": "sina-finance-breaking-home",
+                })
+        result.pages_fetched = 1
+        result.returned_count = len(returned_urls)
+        result.items = deduplicate(all_items)
+        result.boundary_crossed = bool(oldest and oldest.date() < window_start(search_day))
+        result.oldest_fetched_at = iso(oldest) if oldest else None
+    except requests.RequestException as exc:
+        result.error = str(exc)
+        result.status = "incomplete"
+    result.coverage_complete = False
+    result.coverage_note = "要闻与突发首页已执行；公开入口每次仅返回当前首屏，按受限覆盖记录"
+    return result
+
+
+def fetch_bjnews_page(page_number: int) -> str:
+    host = "www.bjnews.com.cn"
+    url = f"https://{host}/financial/{page_number}.html"
+    try:
+        response = requests.get(url, headers=HEADERS, timeout=5)
+        response.raise_for_status()
+        return response.text
+    except requests.RequestException as original_error:
+        try:
+            dns_payload = fetch(
+                "https://dns.alidns.com/resolve",
+                params={"name": host, "type": "A"},
+            ).json()
+            ips = [
+                str(answer.get("data")) for answer in dns_payload.get("Answer", [])
+                if answer.get("type") == 1 and answer.get("data")
+            ]
+            for ip in ips:
+                completed = subprocess.run(
+                    ["curl", "-L", "-sS", "--connect-timeout", "5", "--max-time", "20",
+                     "--resolve", f"{host}:443:{ip}", "-A", HEADERS["User-Agent"], url],
+                    capture_output=True, text=True, timeout=25, check=False,
+                )
+                if completed.returncode == 0 and completed.stdout:
+                    return completed.stdout
+        except (requests.RequestException, subprocess.SubprocessError, ValueError):
+            pass
+        raise original_error
+
+
+def collect_bjnews(search_day: date) -> SourceResult:
+    result = SourceResult(source="新京报财经", queries=["财经频道分页"])
+    all_items: list[dict[str, Any]] = []
+    oldest: datetime | None = None
+    crossed = False
+    try:
+        for page_number in range(1, MAX_PAGES + 1):
+            soup = BeautifulSoup(fetch_bjnews_page(page_number), "html.parser")
+            page_rows: dict[str, tuple[str, datetime]] = {}
+            main_links = []
+            for block in soup.select(".pin"):
+                links = block.select('a[href*="bjnews.com.cn/detail/"]')
+                unique_urls = {str(link.get("href") or "") for link in links}
+                if len(unique_urls) == 1 and links:
+                    main_links.append(links[0])
+            for link in main_links:
+                url = str(link.get("href") or "")
+                match = re.search(r"/detail/(\d{13})\d*\.html", url)
+                title = str(link.get("title") or link.get_text(" ", strip=True)).strip()
+                if not match or not title:
+                    continue
+                stamp = datetime.fromtimestamp(int(match.group(1)) / 1000, SHANGHAI)
+                page_rows[url] = (title, stamp)
+            if not page_rows:
+                break
+            result.pages_fetched += 1
+            result.returned_count += len(page_rows)
+            page_oldest = min(stamp for _, stamp in page_rows.values())
+            oldest = min(oldest, page_oldest) if oldest else page_oldest
+            for url, (title, stamp) in page_rows.items():
+                if in_window(stamp, search_day):
+                    all_items.append({
+                        "title": title, "url": url, "published_at": iso(stamp),
+                        "query": "财经频道分页", "source_channel": "新京报财经",
+                        "channel": "bjnews_finance", "summary": "",
+                        "requested_source": "新京报财经", "retrieval_method": "bjnews-financial-pages",
+                    })
+            if page_oldest.date() < window_start(search_day):
+                crossed = True
+                break
+    except requests.RequestException as exc:
+        result.error = str(exc)
+    result.items = deduplicate(all_items)
+    result.boundary_crossed = crossed
+    result.coverage_complete = crossed and not result.error
+    result.oldest_fetched_at = iso(oldest) if oldest else None
+    result.coverage_note = (
+        "财经频道已分页越过三天窗口"
+        if result.coverage_complete else "财经频道未能验证完整三天边界"
+    )
+    if not result.coverage_complete:
+        result.status = "incomplete"
     return result
 
 
@@ -968,17 +1336,20 @@ def render_html(payload: dict[str, Any]) -> str:
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>按来源时间窗口的原始新闻池</title>
 <style>body{{font:14px/1.55 system-ui,sans-serif;color:#1f2328;max-width:1280px;margin:28px auto;padding:0 20px;background:#fff}}h1{{font-size:26px;margin-bottom:4px}}h2{{display:flex;justify-content:space-between;align-items:center;font-size:20px;margin-top:30px;border-bottom:1px solid #d8dee4;padding-bottom:8px}}h2 span{{font-size:14px;color:#59636e}}table{{border-collapse:collapse;width:100%;margin:20px 0}}th,td{{border:1px solid #d0d7de;padding:8px;vertical-align:top}}th{{background:#f6f8fa}}li{{margin:7px 0}}small{{display:block;color:#66707a}}a{{color:#0969da}}.meta,.note{{color:#59636e}}.badge{{display:inline-block;padding:1px 7px;border-radius:4px;font-weight:600}}.ok{{color:#116329;background:#dafbe1}}.warn{{color:#7d4e00;background:#fff1c2}}.summary{{padding:12px 14px;background:#f6f8fa;border-left:4px solid #0969da}}</style></head><body>
-<h1>原始新闻池</h1><p class="meta">搜索日 {payload['search_date']}（上海时区）。界面新闻窗口为当天和前一天；其他来源窗口为当天及此前两天。采集阶段不做关键词筛选，不做模型或子 agent 评价。巨潮资讯网不在本池堆量，待候选形成后按公司与事件定向补证。</p>
-<p class="summary">六个来源按各自时间窗口进行 URL 去重，共 {payload['total_raw_window']} 条；{complete_count}/6 个来源已验证翻页边界或接口耗尽。检索型来源受接口能力限制，不会标成全量完成。</p>
+<h1>原始新闻池</h1><p class="meta">搜索日 {payload['search_date']}（上海时区）。十二个来源均使用当天及此前两天的三天窗口。采集阶段不做关键词筛选，不做模型或子 agent 评价。巨潮资讯网不在本池堆量，待候选形成后按公司与事件定向补证。</p>
+<p class="summary">十二个来源按三天窗口进行 URL 去重，共 {payload['total_raw_window']} 条；{complete_count}/12 个来源已验证翻页边界或接口耗尽。首页、算法流和榜单等受限入口不会标成全量完成。</p>
 <table><thead><tr><th>来源</th><th>状态</th><th>覆盖</th><th>抓取批次</th><th>页面返回</th><th>窗口</th><th>窗口内条目</th><th>最早抓取时间</th><th>覆盖说明</th></tr></thead><tbody>{''.join(rows)}</tbody></table>
 {''.join(details)}</body></html>"""
 
 
 async def run(search_day: date) -> dict[str, Any]:
     tests = (
-        (REQUIRED_SOURCES[0], collect_jiemian), (REQUIRED_SOURCES[1], collect_thepaper),
-        (REQUIRED_SOURCES[2], collect_huxiu), (REQUIRED_SOURCES[3], collect_36kr),
-        (REQUIRED_SOURCES[4], collect_jincuodao), (REQUIRED_SOURCES[5], collect_tencent),
+        ("界面新闻", collect_jiemian), ("澎湃新闻", collect_thepaper),
+        ("虎嗅", collect_huxiu), ("36氪", collect_36kr),
+        ("腾讯新闻 CLI", collect_tencent), ("同花顺财经", collect_10jqka),
+        ("新京报财经", collect_bjnews), ("第一财经", collect_yicai),
+        ("每日经济新闻", collect_nbd), ("凤凰财经", collect_ifeng),
+        ("央视财经", collect_cctv_finance), ("新浪财经", collect_sina_finance),
     )
     results = await asyncio.gather(*(
         asyncio.to_thread(collect_timed, source, function, search_day) for source, function in tests

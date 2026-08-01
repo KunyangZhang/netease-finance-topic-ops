@@ -16,10 +16,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ProductionContractTests(unittest.TestCase):
-    def test_original_pool_is_exactly_six_named_sources(self) -> None:
+    def test_original_pool_is_exactly_twelve_named_sources(self) -> None:
         self.assertEqual(
             collector.REQUIRED_SOURCES,
-            ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI"),
+            ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻 CLI", "同花顺财经",
+             "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经"),
         )
         source = (ROOT / "scripts" / "collect_named_sources.py").read_text(encoding="utf-8")
         self.assertNotIn("IT之家", source)
@@ -27,7 +28,7 @@ class ProductionContractTests(unittest.TestCase):
 
     def test_skill_declares_one_fixed_pipeline(self) -> None:
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("固定六源全量采集", text)
+        self.assertIn("固定十二源采集", text)
         self.assertIn("DeepSeek语义审核", text)
         self.assertIn("DeepSeek初改 -> Codex范例复审 -> DeepSeek终改", text)
         self.assertIn("references/final-quality-loop.md", text)
@@ -60,6 +61,15 @@ class ProductionContractTests(unittest.TestCase):
         self.assertIn("最新数据 -> 历史趋势 -> 同行参照 -> 原因拆解 -> 财务影响 -> 风险情景", text)
         self.assertIn("至少形成四个", text)
 
+    def test_selection_requires_company_subject_and_china_business_for_foreign_companies(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        rules = (ROOT / "references" / "editorial-rules.md").read_text(encoding="utf-8")
+        reviewer = (ROOT / "scripts" / "review_with_deepseek.py").read_text(encoding="utf-8")
+        for text in (skill, rules, reviewer):
+            self.assertIn("纯政策", text)
+            self.assertIn("中国区业务", text)
+        self.assertIn("只有全球总部动态、海外业务或全球财务数据而没有中国区关联的一律排除", reviewer)
+
     def test_deepseek_is_a_required_portable_credential(self) -> None:
         manifest = json.loads((ROOT / "assets" / "portable-manifest.json").read_text(encoding="utf-8"))
         names = {item["name"] for item in manifest["required_api_keys_for_full_coverage"]}
@@ -76,7 +86,7 @@ class ProductionContractTests(unittest.TestCase):
             (root / "index.html").write_text(
                 f"{db.name} {xlsx.name} {docx.name}", encoding="utf-8"
             )
-            (root / "audit.html").write_text("固定六源审计", encoding="utf-8")
+            (root / "audit.html").write_text("固定十二源审计", encoding="utf-8")
             self.assertTrue(validate_web(root, docx, xlsx, db)["complete"])
 
     def test_validation_accepts_trusted_citable_sources_without_an_official_page(self) -> None:
@@ -94,7 +104,7 @@ class ProductionContractTests(unittest.TestCase):
         validator = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
         self.assertIn("每日正式任务最终报送至少2条，不设数量上限", skill)
         self.assertNotIn("报送选题超过4条", (ROOT / "scripts" / "generate_report.py").read_text(encoding="utf-8"))
-        self.assertIn("每日正式报送不足2条", validator)
+        self.assertIn("final_count_warning", validator)
         self.assertNotIn("0至4", skill)
         self.assertNotIn("final_count >", validator)
 

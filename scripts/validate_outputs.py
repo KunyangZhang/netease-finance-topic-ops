@@ -24,7 +24,10 @@ ARTICLE_CLASSES = {
     "information_brief": ("资讯-小稿件", "1-2小时", "围绕主线按需组织"),
     "deep_feature": ("深度稿件", "约1周", "围绕主线按需组织"),
 }
-REQUIRED_COLLECTION_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI")
+REQUIRED_COLLECTION_SOURCES = (
+    "界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻 CLI", "同花顺财经",
+    "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
+)
 CORE_SOURCE_GRADES_SQL = "'S','A','B'"
 FORBIDDEN_CONTRADICTIONS = {
     "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
@@ -221,16 +224,15 @@ def validate_db(path: Path) -> dict:
     if material_count < 100:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
     if missing_sources:
-        failures.append(f"固定六源未全部执行：{', '.join(missing_sources)}")
+        failures.append(f"固定十二源未全部执行：{', '.join(missing_sources)}")
     if incomplete_sources:
-        failures.append(f"固定六源存在失败：{', '.join(sorted(set(incomplete_sources)))}")
-    if final_count < 2:
-        failures.append(f"每日正式报送不足2条：{final_count}条")
+        failures.append(f"固定十二源存在失败：{', '.join(sorted(set(incomplete_sources)))}")
     return {
         "topics": topic_count,
         "sources": source_count,
         "report_date": report_date,
         "final": final_count,
+        "final_count_warning": f"每日正式报送不足2条：{final_count}条" if final_count < 2 else "",
         "orphans": orphan_count,
         "qualified_materials": material_count,
         "tencent_news_materials": tencent_count,

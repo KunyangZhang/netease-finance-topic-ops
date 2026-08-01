@@ -50,11 +50,11 @@ class GateTests(unittest.TestCase):
         self.assertEqual(topic_ops.material_source_name(item), "上海证券交易所")
 
     def test_original_pool_does_not_require_s_grade_materials(self) -> None:
-        sources = ["界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀"]
+        sources = ["界面新闻", "澎湃新闻", "虎嗅", "36氪"]
         raw_materials = []
         reviews = []
         for index in range(100):
-            source = sources[index // 20]
+            source = sources[index % len(sources)]
             result_id = f"r{index:03d}"
             raw_materials.append({
                 "result_id": result_id,
@@ -77,7 +77,7 @@ class GateTests(unittest.TestCase):
         payload = {
             "raw_materials": raw_materials,
             "material_reviews": reviews,
-            "searches": [{"source_channel": source} for source in [*sources, "腾讯新闻 CLI"]],
+            "searches": [{"source_channel": source} for source in topic_ops.REQUIRED_COLLECTION_SOURCES],
         }
         gate = topic_ops.search_gate(payload, date(2026, 7, 29))
         self.assertTrue(gate["ready"], gate["failures"])

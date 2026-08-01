@@ -16,12 +16,21 @@ from app.main import app
 class TopicOpsAppTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        cls.lifecycle_patches = [
+            patch("app.main.db.recover_interrupted_jobs"),
+            patch("app.main.sched.start"),
+            patch("app.main.sched.stop"),
+        ]
+        for lifecycle_patch in cls.lifecycle_patches:
+            lifecycle_patch.start()
         cls.client_ctx = TestClient(app)
         cls.client = cls.client_ctx.__enter__()
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls.client_ctx.__exit__(None, None, None)
+        for lifecycle_patch in reversed(cls.lifecycle_patches):
+            lifecycle_patch.stop()
 
     def test_dashboard_and_classification_are_rendered(self) -> None:
         response = self.client.get("/?date=2026-07-30")
@@ -134,8 +143,23 @@ class TopicOpsAppTests(unittest.TestCase):
         response = self.client.get("/ledger?q=东鹏饮料")
         self.assertEqual(response.status_code, 200)
         self.assertIn("ledger-search-form", response.text)
+        self.assertIn("原始资料来源结构", response.text)
         self.assertIn("选题去向", response.text)
+        self.assertNotIn("原始台账", response.text)
         self.assertNotIn("ledger-search-date", response.text)
+
+    def test_ledger_insights_reports_twelve_source_mix(self) -> None:
+        response = self.client.get("/api/ledger-insights?date=2026-08-02")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["missing"])
+        self.assertEqual(
+            [item["source"] for item in payload["sources"]],
+            ["界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻", "同花顺财经",
+             "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经"],
+        )
+        self.assertEqual(sum(item["count"] for item in payload["sources"]), payload["raw_total"])
+        self.assertAlmostEqual(sum(item["share"] for item in payload["sources"]), 100, delta=0.05)
 
     def test_nested_canonical_artifacts_are_downloadable(self) -> None:
         for kind, expected in (("word", "2026-07-30-finance-topics.docx"),
@@ -172,12 +196,15 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertIn("选择至少2条，不设数量上限", prompt)
         self.assertIn("资讯小稿", prompt)
         self.assertIn("固定生产链", prompt)
-        self.assertIn("金错刀", prompt)
+        self.assertIn("同花顺财经", prompt)
+        self.assertIn("新浪财经", prompt)
         self.assertIn("DeepSeek逐条语义审核", prompt)
         self.assertIn("Web Search定位一手资料、权威原创报道和交叉验证来源", prompt)
         self.assertIn("官方原文优先但不是硬门槛", prompt)
         self.assertIn("不得自动撤题", prompt)
         self.assertIn("不得扩展原始新闻池", prompt)
+        self.assertIn("纯政策", prompt)
+        self.assertIn("外国企业必须以中国区业务事实和影响为主线", prompt)
         self.assertIn("重写逐题contradictions", prompt)
         self.assertIn("重新入库、重建SQLite/Excel/Word/网页", prompt)
         self.assertNotIn("0至4条", prompt)
@@ -216,7 +243,7 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         prompt = response.json()["prompt"]
         self.assertIn("编辑阶段重做，不是整体重做", prompt)
-        self.assertIn("禁止重新采集固定六源", prompt)
+        self.assertIn("禁止重新采集固定十二源", prompt)
         self.assertIn("禁止重新调用DeepSeek逐条语义审核", prompt)
         self.assertIn("至少2条且不设上限", prompt)
         self.assertIn("全部高潜候选", prompt)

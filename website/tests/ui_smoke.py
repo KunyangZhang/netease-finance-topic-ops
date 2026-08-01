@@ -88,10 +88,10 @@ def main() -> None:
             assert page.locator("main").inner_text().strip(), route
             assert_no_page_overflow(page)
             if route == "/ledger":
-                page.locator("#tabs button").first.wait_for()
-                assert page.locator("#tabs button").count() == 10
-                page.locator("#tbl-body tr").first.wait_for()
-                assert page.locator("#tbl-body tr").count() > 0
+                page.locator(".source-mix-row").first.wait_for()
+                assert page.locator(".source-mix-row").count() == 12
+                assert page.locator("#tabs").count() == 0
+                assert page.locator("#tbl-body").count() == 0
                 page.locator("#ledger-search-query").fill("东鹏饮料")
                 page.locator("#ledger-search-form button[type='submit']").click()
                 page.locator("#ledger-search-results .search-result").first.wait_for()
@@ -130,6 +130,8 @@ def main() -> None:
             wait_until="domcontentloaded",
         )
         assert response and response.ok
+        mobile_page.locator(".source-mix-row").first.wait_for()
+        assert mobile_page.locator(".source-mix-row").count() == 12
         mobile_page.locator("#ledger-search-results .search-result").first.wait_for()
         assert "尚未形成" in mobile_page.locator("#ledger-search-results").inner_text()
         assert_no_page_overflow(mobile_page)

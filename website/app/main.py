@@ -578,6 +578,71 @@ def api_job_artifact(job_id: str, kind: str):
 
 # ---------- 台账只读预览 ----------
 
+SOURCE_LABELS = {
+    "界面新闻": "界面新闻",
+    "澎湃新闻": "澎湃新闻",
+    "虎嗅": "虎嗅",
+    "36氪": "36氪",
+    "腾讯新闻 CLI": "腾讯新闻",
+    "腾讯新闻": "腾讯新闻",
+    "同花顺财经": "同花顺财经",
+    "新京报财经": "新京报财经",
+    "第一财经": "第一财经",
+    "每日经济新闻": "每日经济新闻",
+    "凤凰财经": "凤凰财经",
+    "央视财经": "央视财经",
+    "新浪财经": "新浪财经",
+}
+
+
+@app.get("/api/ledger-insights")
+def api_ledger_insights(date: str = ""):
+    biz_date = _valid_date(date or config.today())
+    source_path = Path(config.outputs_dir(biz_date)) / "source-tests.json"
+    if not source_path.is_file():
+        return {"date": biz_date, "missing": True, "sources": []}
+    try:
+        payload = json.loads(source_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(500, "采集统计文件无法读取") from exc
+
+    source_rows = payload.get("results") or []
+    rows_by_source = {
+        SOURCE_LABELS.get(str(row.get("source"))): row
+        for row in source_rows
+        if SOURCE_LABELS.get(str(row.get("source")))
+    }
+    total = sum(int(row.get("raw_window_count") or 0) for row in rows_by_source.values())
+    sources = []
+    for source in (
+        "界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻", "同花顺财经",
+        "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
+    ):
+        row = rows_by_source.get(source, {})
+        count = int(row.get("raw_window_count") or 0)
+        sources.append({
+            "source": source,
+            "count": count,
+            "share": round(count * 100 / total, 2) if total else 0,
+            "returned_count": int(row.get("returned_count") or 0),
+            "coverage_status": row.get("coverage_status") or "incomplete",
+            "coverage_note": row.get("coverage_note") or "尚无覆盖说明",
+            "error": row.get("error") or "",
+        })
+    returned = int(payload.get("total_returned") or 0)
+    return {
+        "date": biz_date,
+        "missing": False,
+        "updated_at": datetime.fromtimestamp(
+            source_path.stat().st_mtime, config.tz()
+        ).isoformat(timespec="seconds"),
+        "total_returned": returned,
+        "raw_total": total,
+        "retention_rate": round(total * 100 / returned, 2) if returned else 0,
+        "complete_count": sum(item["coverage_status"] == "complete" for item in sources),
+        "sources": sources,
+    }
+
 @app.get("/api/db/tables")
 def api_db_tables():
     return {

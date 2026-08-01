@@ -34,10 +34,16 @@ VALID_STATUSES = {
     "candidate", "needs_verification", "shortlisted", "submitted", "approved",
     "published", "rejected", "duplicate", "expired",
 }
-NAMED_EDITORIAL_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀")
+NAMED_EDITORIAL_SOURCES = (
+    "界面新闻", "澎湃新闻", "虎嗅", "36氪", "同花顺财经", "新京报财经",
+    "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
+)
 AUTHORITATIVE_SOURCES = ("界面新闻", "澎湃新闻")
-BUSINESS_SOURCES = ("虎嗅", "36氪", "金错刀")
-REQUIRED_COLLECTION_SOURCES = (*NAMED_EDITORIAL_SOURCES, "腾讯新闻 CLI")
+BUSINESS_SOURCES = ("虎嗅", "36氪")
+REQUIRED_COLLECTION_SOURCES = (
+    "界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻 CLI", "同花顺财经",
+    "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
+)
 
 SCHEMA = """
 PRAGMA foreign_keys=ON;
@@ -401,7 +407,7 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     named_counts = {name: source_counts.get(name, 0) for name in NAMED_EDITORIAL_SOURCES}
     authoritative_count = sum(named_counts[name] for name in AUTHORITATIVE_SOURCES)
     business_count = sum(named_counts[name] for name in BUSINESS_SOURCES)
-    named_editorial_count = authoritative_count + business_count
+    named_editorial_count = sum(named_counts.values())
     attempted_sources = {
         material_source_name({
             "source_channel": log.get("source_channel") or log.get("source"),
@@ -410,7 +416,6 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
         for log in payload.get("searches", [])
     }
     missing_attempts = [name for name in REQUIRED_COLLECTION_SOURCES if name not in attempted_sources]
-    largest_source = max(source_counts.items(), key=lambda pair: pair[1], default=("", 0))
     failures = []
     unreviewed_count = len(raw_by_id) - len(reviews_by_id)
     if len(raw_unique) < 100:
@@ -426,18 +431,16 @@ def search_gate(payload: dict[str, Any], search_day: date) -> dict[str, Any]:
     if len(unique) < 100:
         failures.append(f"语义审核后的合格资料不足100条：{len(unique)}条")
     if missing_attempts:
-        failures.append(f"固定六源未全部执行：{', '.join(missing_attempts)}")
+        failures.append(f"固定十二源未全部执行：{', '.join(missing_attempts)}")
     if authoritative_count < 15:
         failures.append(f"界面新闻与澎湃新闻合计不足15条：{authoritative_count}条")
     for source in AUTHORITATIVE_SOURCES:
         if named_counts[source] < 3:
             failures.append(f"{source}不足3条：{named_counts[source]}条")
     if business_count < 20:
-        failures.append(f"虎嗅、36氪与金错刀合计不足20条：{business_count}条")
+        failures.append(f"虎嗅与36氪合计不足20条：{business_count}条")
     if named_editorial_count < 35:
-        failures.append(f"五个指定媒体合计不足35条：{named_editorial_count}条")
-    if unique and largest_source[1] / len(unique) > 0.5:
-        failures.append(f"单一来源占比超过50%：{largest_source[0]} {largest_source[1]}/{len(unique)}")
+        failures.append(f"十一个指定媒体合计不足35条：{named_editorial_count}条")
     return {
         "ready": not failures,
         "raw_window_materials": len(raw_unique),

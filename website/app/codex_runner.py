@@ -260,8 +260,6 @@ class JobManager:
         except (OSError, ValueError, AttributeError) as exc:
             return f"candidates.json无法读取：{exc}"
         submitted = [topic for topic in topics if topic.get("status") == "submitted"]
-        if len(submitted) < 2:
-            return f"正式报送仅{len(submitted)}条，少于2条"
         forbidden = (
             "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
             "官方文件中的程序状态不能提前写成最终结论",

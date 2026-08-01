@@ -1,4 +1,4 @@
 interface:
   display_name: "网易财经固定选题流水线"
-  short_description: "固定六源选题、双版DeepSeek改写与Codex范例复审"
-  default_prompt: "使用 $netease-finance-topic-ops 按固定六源采集、DeepSeek语义审核、价值分流、候选补证和网易查重完成今日选题；每日正式报送至少2条且不设上限，生成初稿后执行DeepSeek初改、Codex范例复审，再由DeepSeek输出第二版并直接定稿。"
+  short_description: "固定十二源选题、双版DeepSeek改写与Codex范例复审"
+  default_prompt: "使用 $netease-finance-topic-ops 按固定十二源采集、DeepSeek语义审核、价值分流、候选补证和网易查重完成今日选题；每日正式报送以至少2条为目标且不设上限，补证后仍不足时完成交付并提示缺口；生成初稿后执行DeepSeek初改、Codex范例复审，再由DeepSeek输出第二版并直接定稿。"

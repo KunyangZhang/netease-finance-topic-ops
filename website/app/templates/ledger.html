@@ -2,7 +2,18 @@
 {% block title %}台账预览 · 选题编辑台{% endblock %}
 {% block content %}
 <h1 style="font-size:28px;margin:30px 0 6px;">台账预览</h1>
-<p style="color:var(--ink-soft);font-size:13px;margin:0 0 20px;">topic-ledger.sqlite 只读视图，共 10 张表；筛选为精确匹配，点击表头可排序。</p>
+<p style="color:var(--ink-soft);font-size:13px;margin:0 0 20px;">查看当日采集结构，并按关键词追踪资料、任务和选题去向。</p>
+
+<section class="ledger-insights" aria-labelledby="source-mix-title">
+  <div class="ledger-insights-head">
+    <div>
+      <h2 id="source-mix-title">原始资料来源结构</h2>
+      <p id="source-mix-meta">正在读取当日采集统计...</p>
+    </div>
+    <div class="ledger-insights-total"><strong id="source-mix-total">-</strong><span>去重后资料</span></div>
+  </div>
+  <div class="source-mix" id="source-mix"></div>
+</section>
 
 <section class="ledger-search">
   <form class="ledger-search-form" id="ledger-search-form">
@@ -20,27 +31,4 @@
   <div class="search-results" id="ledger-search-results"></div>
 </section>
 
-<h2 class="ledger-tables-title">原始台账</h2>
-<div class="tabs" id="tabs"></div>
-
-<div class="filterbar" id="filterbar">
-  <select id="filter-col"></select>
-  <input id="filter-val" placeholder="筛选值（精确匹配，留空不过滤）">
-  <button class="btn small" id="filter-apply">应用</button>
-  <button class="btn small" id="filter-clear">清除</button>
-  <span class="art-hint" id="tbl-total"></span>
-</div>
-
-<div class="tbl-wrap">
-  <table class="tbl">
-    <thead><tr id="tbl-head"></tr></thead>
-    <tbody id="tbl-body"></tbody>
-  </table>
-</div>
-
-<div class="pager">
-  <a id="pg-prev">‹ 上一页</a>
-  <span id="pg-info">–</span>
-  <a id="pg-next">下一页 ›</a>
-</div>
 {% endblock %}

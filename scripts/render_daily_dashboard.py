@@ -55,7 +55,7 @@ def run_summary(processed: dict) -> str:
     gate = processed.get("search_gate", {})
     distribution = gate.get("source_distribution") or {}
     source_text = "、".join(f"{name}{count}条" for name, count in distribution.items()) or "见采集审计"
-    return f"固定六源窗口：{html.escape(window_text)}。语义合格来源：{html.escape(source_text)}。"
+    return f"固定十二源窗口：{html.escape(window_text)}。语义合格来源：{html.escape(source_text)}。"
 
 
 def index_html(processed: dict, delivery: str) -> str:
@@ -94,7 +94,7 @@ def audit_html(processed: dict, delivery: str) -> str:
 <header><h1>{chinese_date(search_date)}选题审计</h1><p>原始池逐条语义审核后形成候选，再定向补充可直接引用的可信来源。</p></header><main>
 {metrics(processed)}
 <div class="links"><a href="/">返回首页</a><a href="/{delivery}/high-potential-candidates.json">候选 JSON</a><a href="/{delivery}/candidate-evaluations.json">逐条处置</a></div>
-<h2>门槛结论</h2><p><span class="ok">原始池通过</span>：{gate['raw_window_materials']}条资料全部审核，纳入{gate['qualified_materials']}条、排除{gate['excluded_materials']}条；界面与澎湃{gate['authoritative_media_materials']}条，虎嗅、36氪与金错刀{gate['business_media_materials']}条。</p>
+<h2>门槛结论</h2><p><span class="ok">原始池通过</span>：{gate['raw_window_materials']}条资料全部审核，纳入{gate['qualified_materials']}条、排除{gate['excluded_materials']}条；界面与澎湃{gate['authoritative_media_materials']}条，虎嗅与36氪{gate['business_media_materials']}条。</p>
 <p><span class="ok">候选补证通过</span>：可直接引用的S/A/B级可信来源按规范化URL去重{evidence.get('citable_evidence', evidence.get('s_grade_evidence', 0))}条，{sum(topic.get('status') in {'submitted','approved'} for topic in processed['topics'])}条报送选题各自绑定至少1条可信核心来源；官方原文优先但不是硬门槛，每日最终至少2条且不设数量上限。</p>
 <p><span class="limited">查重限制</span>：网易财经与网易号外公开检索未返回匹配结果；公开无结果不证明内容不存在，公众号后台未授权未检查。</p>
 <h2>候选处置</h2><div class="table-wrap"><table><thead><tr><th>排序</th><th>公司与事件</th><th>稿件形态</th><th>评分</th><th>可信来源</th><th>处置</th><th>理由</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>

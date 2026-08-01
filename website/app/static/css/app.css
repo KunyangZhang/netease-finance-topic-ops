@@ -463,6 +463,32 @@ h1, h2, h3, h4 { font-family: var(--font-serif); margin: 0; }
 
 /* ---------- 台账预览 ---------- */
 
+.ledger-insights {
+  margin: 0 0 26px; padding: 18px 0 20px;
+  border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline);
+}
+.ledger-insights-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+.ledger-insights-head h2 { font-size: 18px; margin: 0 0 5px; }
+.ledger-insights-head p { color: var(--ink-soft); font-size: 12px; margin: 0; }
+.ledger-insights-total { min-width: 92px; text-align: right; }
+.ledger-insights-total strong { display: block; font-size: 28px; line-height: 1; }
+.ledger-insights-total span { color: var(--ink-soft); font-size: 11px; }
+.source-mix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 22px; margin-top: 18px; }
+.source-mix-row { min-width: 0; padding: 10px 0; }
+.source-mix-name, .source-mix-values { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.source-mix-name strong { font-size: 14px; }
+.source-state { font-size: 11px; color: var(--ink-soft); }
+.source-mix-row.incomplete .source-state { color: var(--cinnabar); font-weight: 700; }
+.source-mix-row.limited .source-state { color: var(--indigo); font-weight: 700; }
+.source-mix-values { margin-top: 8px; }
+.source-mix-values b { font-size: 13px; }
+.source-mix-values strong { font-size: 18px; }
+.source-mix-track { height: 5px; margin-top: 7px; background: var(--paper-sunk); overflow: hidden; }
+.source-mix-track i { display: block; height: 100%; background: var(--indigo); }
+.source-mix-row.incomplete .source-mix-track i { background: var(--cinnabar); }
+.source-mix-row.limited .source-mix-track i { background: var(--ash); }
+.source-mix-row p { color: var(--ink-soft); font-size: 11px; line-height: 1.45; margin: 7px 0 0; overflow-wrap: anywhere; }
+
 .ledger-search {
   margin: 24px 0 34px; padding: 18px 0 6px;
   border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--hairline);
@@ -762,6 +788,8 @@ h1, h2, h3, h4 { font-family: var(--font-serif); margin: 0; }
   .job-runtime-grid { grid-template-columns: 1fr; }
   .job-actions { justify-content: flex-start; }
   .job-terminal { min-height: 360px; }
+  .source-mix { grid-template-columns: 1fr; gap: 2px; }
+  .ledger-insights-head { align-items: center; }
   .ledger-search-form { grid-template-columns: 1fr; }
   .ledger-search-form .btn { justify-content: center; }
   .search-result { grid-template-columns: minmax(0, 1fr); gap: 5px; }

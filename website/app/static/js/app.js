@@ -888,9 +888,6 @@ function initJobDetail() {
    ============================================================ */
 
 function initLedger() {
-  let tables = [];
-  let cur = null;
-  let state = { page: 1, per: 50, col: "", val: "", sort: "", dir: "asc" };
   let searchData = null;
   let searchView = "topics";
 
@@ -981,94 +978,31 @@ function initLedger() {
     }
   }
 
-  async function loadTables() {
-    const r = await api("/api/db/tables");
-    tables = r.tables;
-    if (r.missing) {
-      $("#tabs").innerHTML = "";
-      $("#tbl-body").innerHTML = "";
-      $("#tbl-head").innerHTML = "";
-      $("#tbl-total").textContent = "台账库尚未生成，先运行一次选题任务。";
-      $("#filterbar").style.display = "none";
-      return;
+  async function loadInsights() {
+    try {
+      const data = await api("/api/ledger-insights");
+      if (data.missing) {
+        $("#source-mix-meta").textContent = "今天尚未生成采集统计";
+        $("#source-mix").innerHTML = emptySearch("运行选题任务后显示十二源结构");
+        return;
+      }
+      $("#source-mix-total").textContent = data.raw_total;
+      $("#source-mix-meta").textContent = `${data.date} · 页面返回 ${data.total_returned} 条 · 去重保留率 ${data.retention_rate}% · 完整覆盖 ${data.complete_count}/${data.sources.length} · 更新于 ${fmtTime(data.updated_at)}`;
+      $("#source-mix").innerHTML = data.sources.map((source) => {
+        const statusText = { complete: "完整", limited: "受限", incomplete: "异常" }[source.coverage_status] || "异常";
+        const statusClass = source.coverage_status === "complete" ? "complete" : source.coverage_status === "limited" ? "limited" : "incomplete";
+        return `<article class="source-mix-row ${statusClass}">
+          <div class="source-mix-name"><strong>${esc(source.source)}</strong><span class="source-state">${statusText}</span></div>
+          <div class="source-mix-values"><b>${source.count} 条</b><strong>${source.share.toFixed(2)}%</strong></div>
+          <div class="source-mix-track"><i style="width:${Math.max(0, Math.min(100, source.share))}%"></i></div>
+          <p>页面返回 ${source.returned_count} 条 · ${esc(source.error || source.coverage_note)}</p>
+        </article>`;
+      }).join("");
+    } catch (e) {
+      $("#source-mix-meta").textContent = "采集统计读取失败";
+      $("#source-mix").innerHTML = emptySearch(e.message);
     }
-    $("#tabs").innerHTML = tables.map((t, i) =>
-      `<button data-name="${t.name}" class="${i === 0 ? "on" : ""}">${t.label}</button>`).join("");
-    $$("#tabs button").forEach((b) =>
-      b.addEventListener("click", () => selectTable(b.dataset.name)));
-    selectTable(tables[0].name);
   }
-
-  function selectTable(name) {
-    cur = tables.find((t) => t.name === name);
-    state = { page: 1, per: 50, col: "", val: "", sort: "", dir: "asc" };
-    $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.name === name));
-    $("#filter-col").innerHTML =
-      `<option value="">（选择筛选列）</option>` +
-      cur.columns.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
-    $("#filter-val").value = "";
-    loadRows();
-  }
-
-  async function loadRows() {
-    const q = new URLSearchParams({
-      page: state.page, per: state.per,
-      col: state.col, val: state.val, sort: state.sort, dir: state.dir,
-    });
-    const r = await api(`/api/db/${cur.name}?${q}`);
-    $("#tbl-head").innerHTML = r.columns.map((c) =>
-      `<th data-col="${esc(c)}">${esc(c)}${state.sort === c
-        ? `<span class="arrow">${state.dir === "asc" ? " ↑" : " ↓"}</span>` : ""}</th>`).join("");
-    $("#tbl-body").innerHTML = r.rows.map((row) =>
-      "<tr>" + r.columns.map((c) => {
-        const v = row[c] == null ? "" : String(row[c]);
-        const long = v.length > 60;
-        const shown = long ? v.slice(0, 60) + "…" : v;
-        return `<td><span class="${long ? "cell-clamp" : ""}">${linkify(shown)}</span>${
-          long ? `<span class="cell-toggle" data-full="${esc(v)}">展开</span>` : ""}</td>`;
-      }).join("") + "</tr>").join("");
-    const pages = Math.max(1, Math.ceil(r.total / state.per));
-    $("#tbl-total").textContent = `共 ${r.total} 行`;
-    $("#pg-info").textContent = `${state.page} / ${pages}`;
-    $("#pg-prev").style.visibility = state.page > 1 ? "visible" : "hidden";
-    $("#pg-next").style.visibility = state.page < pages ? "visible" : "hidden";
-    $$("#tbl-head th").forEach((th) =>
-      th.addEventListener("click", () => {
-        const c = th.dataset.col;
-        if (state.sort === c) state.dir = state.dir === "asc" ? "desc" : "asc";
-        else { state.sort = c; state.dir = "asc"; }
-        loadRows();
-      }));
-    $$(".cell-toggle").forEach((t) =>
-      t.addEventListener("click", () => {
-        const cell = t.previousElementSibling;
-        if (t.textContent === "展开") {
-          cell.classList.remove("cell-clamp");
-          cell.classList.add("cell-full");
-          cell.innerHTML = linkify(t.dataset.full);
-          t.textContent = "收起";
-        } else {
-          cell.classList.add("cell-clamp");
-          cell.classList.remove("cell-full");
-          cell.innerHTML = linkify(t.dataset.full.slice(0, 60) + "…");
-          t.textContent = "展开";
-        }
-      }));
-  }
-
-  $("#filter-apply").addEventListener("click", () => {
-    state.col = $("#filter-col").value;
-    state.val = $("#filter-val").value.trim();
-    state.page = 1;
-    loadRows();
-  });
-  $("#filter-clear").addEventListener("click", () => {
-    state.col = ""; state.val = ""; state.page = 1;
-    $("#filter-col").value = ""; $("#filter-val").value = "";
-    loadRows();
-  });
-  $("#pg-prev").addEventListener("click", () => { state.page--; loadRows(); });
-  $("#pg-next").addEventListener("click", () => { state.page++; loadRows(); });
 
   $("#ledger-search-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1081,7 +1015,7 @@ function initLedger() {
       renderSearchResults();
     }));
 
-  loadTables();
+  loadInsights();
   if ($("#ledger-search-query").value.trim().length >= 2) runSearch();
 }
 

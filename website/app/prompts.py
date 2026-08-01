@@ -2,42 +2,42 @@
 
 T1_DAILY = """使用 $netease-finance-topic-ops 执行 {date} 的每日选题全流程：
 开始编辑判断和写作前，读取选题通过样本学习文件 `{topic_samples}`。只学习已通过样本的判断方式、结构、信息取舍和表达，严禁把样本中的公司事实、数字或结论移植到新选题；文件不存在或没有启用样本时继续执行固定规则。
-只运行固定生产链：界面、澎湃、虎嗅、36氪、金错刀、腾讯新闻确定性全量采集，不调用大语言模型采集且不扩展其他平台；
-然后执行DeepSeek逐条语义审核；对每条include结果逐条生成editorial_material_dispositions，decision只能为promote或drop，必须保存具体reason、story_route、关联topic_id、evaluated_by和evaluated_at，不得只保存高潜候选；再完成A/B/C/D价值分流和高潜候选；候选形成后才可使用Web Search定位一手资料、权威原创报道和交叉验证来源，不得扩展原始新闻池；官方原文优先但不是硬门槛，官网打不开或解析失败只能记录限制，不得自动撤题；再完成网易查重并选择至少2条，不设数量上限；初筛不足2条时继续评估和补证，不得降低事实或信源标准硬凑；
+只运行固定生产链：界面、澎湃、虎嗅、36氪、腾讯新闻、同花顺财经、新京报财经、第一财经、每日经济新闻、凤凰财经、央视财经和新浪财经确定性采集，不调用大语言模型采集且不扩展其他平台；
+然后执行DeepSeek逐条语义审核；对每条include结果逐条生成editorial_material_dispositions，decision只能为promote或drop，必须保存具体reason、story_route、关联topic_id、evaluated_by和evaluated_at，不得只保存高潜候选；再完成A/B/C/D价值分流和高潜候选；不得输出没有具体企业或品牌主体的纯政策、宏观或行业泛论选题，外国企业必须以中国区业务事实和影响为主线，只有全球或海外动态而无中国区关联时不得报送；候选形成后才可使用Web Search定位一手资料、权威原创报道和交叉验证来源，不得扩展原始新闻池；官方原文优先但不是硬门槛，官网打不开或解析失败只能记录限制，不得自动撤题；再完成网易查重并选择至少2条，不设数量上限；初筛不足2条时继续评估和补证，不得降低事实或信源标准硬凑；
 按价值和证据将A/B类标为资讯中深度或深度稿件，将C类标为资讯小稿，D类不生成正文；
 沿用现有topic-ledger.sqlite，使用topic_ops.py ingest --require-editorial-dispositions入库，生成SQLite、Excel和初始Word到outputs/{date}/；随后严格执行 references/final-quality-loop.md：执行DeepSeek初改，将初始Word、对应信源和assets/editorial-exemplar.txt发给DeepSeek比较并修改；执行Codex范例复审，对照同一范例逐题写入完整意见，特别检查并要求重写逐题contradictions；再执行保留第一轮完整前文的DeepSeek终改，让DeepSeek逐条判断、有则改正、无则标注；DeepSeek第二版直接作为最终稿，不得再调用DeepSeek生成第三版；必须将含contradictions在内的编辑字段合并回完整candidates.json并重新入库、重建SQLite/Excel/Word/网页，禁止只更新Word而保留旧台账字段；最后运行validate_outputs.py完整验证。
-生产任务不得修改Skill、采集器、审核器、生成器或验证器；正式每日报送少于2条时任务失败，不得把0条或1条Word标为成功交付。"""
+生产任务不得修改Skill、采集器、审核器、生成器或验证器；正式每日报送以至少2条为目标，继续评估和补证后仍不足2条时也必须完成全部交付物和验证，并提示实际题数与具体缺口。"""
 
 T2_REDO_FULL = """对 {date} 的选题执行整体重做：
 开始重做前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
 1) 将 topic-ledger.sqlite 中 {date} 所有非 published 题目的状态经 decisions 表留痕（原因"整体重做"，actor=website-redo）后置为 expired；
-2) 使用 $netease-finance-topic-ops 按固定六源采集、DeepSeek审核、价值分流、候选补证、网易查重的唯一流程重新执行；每条DeepSeek include必须保存promote/drop编辑去向和具体理由，并使用topic_ops.py ingest --require-editorial-dispositions入库；Web Search只用于候选后的一手资料、权威原创报道和交叉验证来源定位，不得扩展原始新闻池；官方页面访问失败不得自动撤题；
-3) 最终报送至少2条且不设上限；不足2条时继续评估和补证，不得降低事实或信源标准硬凑；重新生成当天SQLite、Excel和初始Word，严格执行references/final-quality-loop.md的DeepSeek初改、Codex范例复审、保留前文的DeepSeek终改；DeepSeek第二版直接定稿，不得生成第三版，再生成正式Word和匹配网页，并通过validate_outputs.py完整验证。
+2) 使用 $netease-finance-topic-ops 按固定十二源采集、DeepSeek审核、价值分流、候选补证、网易查重的唯一流程重新执行；每条DeepSeek include必须保存promote/drop编辑去向和具体理由，并使用topic_ops.py ingest --require-editorial-dispositions入库；不得输出没有具体企业或品牌主体的纯政策、宏观或行业泛论选题，外国企业必须以中国区业务事实和影响为主线；Web Search只用于候选后的一手资料、权威原创报道和交叉验证来源定位，不得扩展原始新闻池；官方页面访问失败不得自动撤题；
+3) 最终报送以至少2条为目标且不设上限；不足2条时继续评估和补证，不得降低事实或信源标准硬凑；补证后仍不足也要重新生成当天SQLite、Excel和初始Word并提示缺口，严格执行references/final-quality-loop.md的DeepSeek初改、Codex范例复审、保留前文的DeepSeek终改；DeepSeek第二版直接定稿，不得生成第三版，再生成正式Word和匹配网页，并通过validate_outputs.py完整验证。
 用户补充要求：{user_instruction}"""
 
 T3_REDO_EDITORIAL = """使用 $netease-finance-topic-ops 对 {date} 执行“编辑判断与选题Word重做”。这是编辑阶段重做，不是整体重做，必须实际执行文件操作和命令，不能只给计划、说明或总结后退出。
 
 固定边界：
-1) 直接复用 outputs/{date}/raw-materials.json、deepseek-material-reviews.json 和现有审核审计；禁止重新采集固定六源，禁止重新调用DeepSeek逐条语义审核，禁止改写这三类上游产物。若上游文件缺失或结构不完整，任务应失败并指出缺口。
-2) 从Agent编辑判断开始，重新逐条处理全部DeepSeek include材料：完整生成editorial_material_dispositions，再做A/B/C/D价值分流、高潜候选、可信来源补证、网易查重和报送判断。每条include只能promote或drop，必须有针对该材料的具体理由、story_route、关联topic_id、evaluated_by和evaluated_at。
+1) 直接复用 outputs/{date}/raw-materials.json、deepseek-material-reviews.json 和现有审核审计；禁止重新采集固定十二源，禁止重新调用DeepSeek逐条语义审核，禁止改写这三类上游产物。若上游文件缺失或结构不完整，任务应失败并指出缺口。
+2) 从Agent编辑判断开始，重新逐条处理全部DeepSeek include材料：完整生成editorial_material_dispositions，再做A/B/C/D价值分流、高潜候选、可信来源补证、网易查重和报送判断。每条include只能promote或drop，必须有针对该材料的具体理由、story_route、关联topic_id、evaluated_by和evaluated_at。不得输出没有具体企业或品牌主体的纯政策、宏观或行业泛论选题；外国企业必须以中国区业务事实和影响为主线。
 3) 官方原文优先但不是硬门槛，S/A/B级可信来源均可；官网打不开或解析失败只能记录限制，不得自动撤题。Web Search仅用于候选后的补证和查重，不得扩展原始新闻池。
 4) 必须逐题重新判断candidates.json中的全部高潜候选，不得只重审用户点名题，也不得把状态未变化视为已经复核。重新判断当天哪些题正式报送，至少2条且不设上限；题材相似不能自动淘汰，只有同主体同事件同核心事实且没有新事实才能判duplicate。每个未报送题都必须写入本题专属rejection_reason，明确缺少的价值、事实、证据或增量以及为何连C类快讯也不成立；“未查到历史重复”表示查重通过，“公众号后台未授权”只是限制，二者都不能作为淘汰理由；官网打不开、官方落地页失败、S级原文或S级数量不足也禁止作为淘汰理由。每题必须有一条完整主线；contradictions必须逐题来自具体事实、数字或口径关系，禁止通用占位句、跨题复制，也不要求机械套用“结果、原因、检验”。
 5) 重建完整candidates.json并使用topic_ops.py ingest --require-editorial-dispositions --actor website-redo-editorial重新入库；即使题目仍为rejected，也要让新理由形成rejected到rejected的本轮纠正记录。生成SQLite、Excel和闭环前初始Word。随后严格执行references/final-quality-loop.md：DeepSeek初改、Codex范例复审、保留第一轮完整前文的DeepSeek终改；DeepSeek第二版直接定稿，不得第三次调用DeepSeek。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少：A/B类对照宜家，C类对照盒马、山姆、膳魔师。标题、类型行、板块标题、提纲、信源和“待核/需说明”占位句不能用来凑量；不得设置固定条数、字符数或字数阈值，也不得机械拆句。由DeepSeek和Codex结合题材复杂度、证据丰富度和范文判断是否明显偏薄，内容不足时基于现有证据补足，证据不足则回到报送判断，禁止注水或虚构。
 6) 将第二版的标题、核心问题、主判断、正文板块、contradictions等全部编辑字段回写完整candidates.json，再次入库并重建SQLite、Excel、正式Word和网页。不得只改Word，也不得让旧contradictions留在台账、Excel或网页。
-7) 最后实际运行validate_outputs.py。只有同时满足以下条件才可结束：candidates.json、SQLite、Excel、正式Word和网页均在本任务中完成更新；正式报送不少于2条；通用或跨题重复contradictions为0；raw-materials.json和deepseek-material-reviews.json保持不变。若验证器唯一失败来自本任务开始前已经存在的固定源incomplete/limited等上游覆盖状态，应将其记录为继承的上游警告，不得补采、改写上游或据此判定编辑阶段重做失败；其他失败必须继续修复或明确失败。严禁把“准备执行”当作完成。
+7) 最后实际运行validate_outputs.py。只有同时满足以下条件才可结束：candidates.json、SQLite、Excel、正式Word和网页均在本任务中完成更新；通用或跨题重复contradictions为0；raw-materials.json和deepseek-material-reviews.json保持不变。正式报送不足2条只记录实际题数与缺口告警，不得据此让任务失败。若验证器唯一失败来自本任务开始前已经存在的固定源incomplete/limited等上游覆盖状态，应将其记录为继承的上游警告，不得补采、改写上游或据此判定编辑阶段重做失败；其他失败必须继续修复或明确失败。严禁把“准备执行”当作完成。
 
 开始前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。用户补充要求：{user_instruction}"""
 
 T4_REDO_PARTIAL = """仅重做 topic-ledger.sqlite 中这些选题：{topic_id_list}。
 开始重做前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
-只使用当天固定六源审计池，围绕各题公司与事件补充可信来源并重新拆解与评分，更新原topics记录（状态、评分、可证实张力、信源）；S/A/B级可直接引用来源均可支撑核心事实，不要求官方落地页必须打开，
+只使用当天固定十二源审计池，围绕各题公司与事件补充可信来源并重新拆解与评分，更新原topics记录（状态、评分、可证实张力、信源）；S/A/B级可直接引用来源均可支撑核心事实，不要求官方落地页必须打开，
 全部变更经 decisions 表留痕（actor=website-redo），不得修改未列出的题目。
 完成后重新判断稿件形态，生成 {date} 的SQLite、Excel和初始Word；严格执行references/final-quality-loop.md的DeepSeek初改、Codex范例复审、保留前文的DeepSeek终改；DeepSeek第二版直接定稿，不得生成第三版，再生成正式Word和匹配网页，并通过validate_outputs.py完整验证。
 用户补充要求：{user_instruction}"""
 
 T5_ADHOC = """使用 $netease-finance-topic-ops 的“临时定向写题”模式完成：{user_instruction}
 开始写题前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
-这是编辑明确下达的写题任务，不是每日全量选题测试：不要运行固定六源采集、DeepSeek审核、全批价值筛选、完整性验证或任何测试；不要因为官方文件早于三日窗口、官网打不开或页面解析失败而拒绝写题。定向核验与题目直接相关的一手资料、权威原创报道和必要背景，事实不够时继续补证。
+这是编辑明确下达的写题任务，不是每日全量选题测试：不要运行固定十二源采集、DeepSeek审核、全批价值筛选、完整性验证或任何测试；不要因为官方文件早于三日窗口、官网打不开或页面解析失败而拒绝写题。定向核验与题目直接相关的一手资料、权威原创报道和必要背景，事实不够时继续补证。
 用户要求“写一版”“直接写”或同义表达时，必须形成至少1条可用选题，不得生成“0条报送”“本批材料没有达到标准”“本次没有主要信源”等空结果文案。稿件内容仍遵守 references/ 的事实、数据口径、标题、正文结构和信源规范。
 
 交付与入库固定执行：
@@ -50,7 +50,7 @@ T5_ADHOC = """使用 $netease-finance-topic-ops 的“临时定向写题”模�
 T6_WRITING_OUTLINE = """使用 $netease-finance-topic-ops 为 {date} 已完成的报送选题书写正式文章提纲。
 开始书写前读取提纲通过样本学习文件 `{outline_samples}`，只学习已通过提纲的主线组织、判断标签、数据取舍和语言密度，不复制样本事实。文件不存在或没有启用样本时继续执行固定提纲规则。
 
-这是“选题 Word 完成后的书写提纲”任务，不是重新选题、写新闻成稿、资料摘要、研究报告或调查问题清单。本次选题 Word 输入为 `{source_word}`，即修改后或未修改的最终选题。如果该路径位于任务的 `input/` 目录，它就是编辑上传的人工修改版，必须优先且完整读取，不得再用服务器原版覆盖人工修改；没有上传文件时才读取当天最终选题 Word。结构化JSON和已审计信源只用于核对事实边界、数字口径和来源，不得抹掉人工修改后的标题、主线、取舍或表达。不得重新运行六源采集、DeepSeek语义审核、选题筛选、入库、Excel生成或当天正式Word覆盖。
+这是“选题 Word 完成后的书写提纲”任务，不是重新选题、写新闻成稿、资料摘要、研究报告或调查问题清单。本次选题 Word 输入为 `{source_word}`，即修改后或未修改的最终选题。如果该路径位于任务的 `input/` 目录，它就是编辑上传的人工修改版，必须优先且完整读取，不得再用服务器原版覆盖人工修改；没有上传文件时才读取当天最终选题 Word。结构化JSON和已审计信源只用于核对事实边界、数字口径和来源，不得抹掉人工修改后的标题、主线、取舍或表达。不得重新运行十二源采集、DeepSeek语义审核、选题筛选、入库、Excel生成或当天正式Word覆盖。
 
 完整读取并严格执行 `references/writing-outline-prompt.md`，写作水准同时参照 `assets/editorial-exemplar.txt`。用户在AI输入框中的补充要求为：{user_instruction}
 

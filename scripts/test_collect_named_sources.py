@@ -9,20 +9,22 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import collect_named_sources as sources
+import requests
 
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 class FakeResponse:
-    def __init__(self, payload: dict) -> None:
+    def __init__(self, payload: dict | None = None, text: str = "") -> None:
         self.payload = payload
+        self.text = text
 
     def raise_for_status(self) -> None:
         return None
 
     def json(self) -> dict:
-        return self.payload
+        return self.payload or {}
 
 
 def flow_page(stamps: list[datetime], callback: str, has_next: bool = True) -> FakeResponse:
@@ -43,6 +45,14 @@ def flow_page(stamps: list[datetime], callback: str, has_next: bool = True) -> F
 
 
 class SourceCollectorTests(unittest.TestCase):
+    def test_transient_timeout_is_retried(self) -> None:
+        response = FakeResponse({"ok": True})
+        with patch.object(sources.requests, "get", side_effect=[requests.Timeout("slow"), response]) as get, \
+             patch.object(sources.time, "sleep"):
+            actual = sources.request_with_retry("get", "https://example.com")
+        self.assertIs(actual, response)
+        self.assertEqual(get.call_count, 2)
+
     def test_failed_source_is_marked_incomplete(self) -> None:
         def fail(_search_day):
             raise RuntimeError("offline")
@@ -58,6 +68,56 @@ class SourceCollectorTests(unittest.TestCase):
         ])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["queries"], ["最新", "财经"])
+
+    def test_thepaper_keeps_completed_pages_after_later_timeout(self) -> None:
+        stamp = datetime(2026, 8, 1, 10, tzinfo=SHANGHAI)
+        first_page = FakeResponse({
+            "data": {
+                "list": [{
+                    "pubTimeLong": int(stamp.timestamp() * 1000),
+                    "name": "已抓到的新闻", "contId": "123", "link": "",
+                }],
+                "hasNext": True,
+                "startTime": int(stamp.timestamp() * 1000) - 1,
+            }
+        })
+        with patch.object(
+            sources,
+            "post",
+            side_effect=[first_page, requests.Timeout("slow"), requests.Timeout("slow"), requests.Timeout("slow")],
+        ):
+            result = sources.collect_thepaper(date(2026, 8, 2))
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(len(result.items), 1)
+        self.assertEqual(result.items[0]["title"], "已抓到的新闻")
+        self.assertIn("财经频道分页API第2页", result.error)
+
+    def test_jiemian_keeps_completed_channels_after_later_timeout(self) -> None:
+        markup = """
+        <div class="card-list">
+          <a href="/article/1.html"></a><div class="card-list__title">窗口内新闻</div>
+          <div class="news-footer__date">08/01 10:00</div>
+        </div>
+        <div class="card-list">
+          <a href="/article/2.html"></a><div class="card-list__title">窗口外新闻</div>
+          <div class="news-footer__date">07/29 10:00</div>
+        </div>
+        """
+        calls = 0
+
+        def fetch_once_then_timeout(*_args, **_kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return FakeResponse(text=markup)
+            raise requests.Timeout("slow")
+
+        with patch.object(sources, "fetch", side_effect=fetch_once_then_timeout):
+            result = sources.collect_jiemian(date(2026, 8, 2))
+        self.assertEqual(result.status, "incomplete")
+        self.assertEqual(len(result.items), 1)
+        self.assertEqual(result.items[0]["title"], "窗口内新闻")
+        self.assertIn("金融第1页", result.error)
 
     def test_old_pinned_story_does_not_end_36kr_stream_early(self) -> None:
         pages = [
