@@ -65,6 +65,26 @@ class QualityValidationTests(unittest.TestCase):
         self.assertEqual(result["status"], "submitted")
         self.assertEqual(result["sources"], original["sources"])
 
+    def test_accepts_conclusion_without_length_or_character_type_gate(self) -> None:
+        original = topic()
+        revised = copy.deepcopy(original)
+        revised["news_trigger"][0]["conclusion"] = "项目落地：资金与回报"
+        revised["sections"][0]["points"][0]["facts"][0]["conclusion"] = (
+            "项目建设资金安排及后续经营回报检验"
+        )
+        result = quality.build_topic(original, revised)
+        self.assertEqual(
+            result["sections"][0]["points"][0]["facts"][0]["conclusion"],
+            "项目建设资金安排及后续经营回报检验",
+        )
+
+    def test_rejects_empty_fact_conclusion(self) -> None:
+        original = topic()
+        revised = copy.deepcopy(original)
+        revised["sections"][0]["points"][0]["facts"][0]["conclusion"] = ""
+        with self.assertRaisesRegex(ValueError, "fact conclusion is empty"):
+            quality.build_topic(original, revised)
+
     def test_rejects_new_number(self) -> None:
         original = topic()
         revised = copy.deepcopy(original)

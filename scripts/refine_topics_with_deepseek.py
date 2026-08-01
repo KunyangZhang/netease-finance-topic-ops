@@ -29,7 +29,6 @@ FORBIDDEN_CONTRADICTIONS = {
     "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
     "官方文件中的程序状态不能提前写成最终结论",
 }
-CHINESE_LABEL = re.compile(r"^[\u3400-\u9fff]{2,12}$")
 NUMBER = re.compile(r"\d+(?:\.\d+)?%?\s*(?:万|亿|亿元|万元|万人|万家|万件|万股|亿元)?")
 
 
@@ -105,9 +104,6 @@ def validate_revision(original: dict[str, Any], revised: dict[str, Any]) -> None
             raise ValueError("each news_trigger must be an object with text")
         if text_len(str(trigger["text"])) > 150:
             raise ValueError("news_trigger paragraph exceeds 150 characters")
-        label = str(trigger.get("conclusion") or "").strip()
-        if label and not CHINESE_LABEL.fullmatch(label):
-            raise ValueError("news_trigger conclusion must be 2-12 Chinese characters")
         if not set(map(str, trigger.get("source_ids") or [])).issubset(source_ids):
             raise ValueError("news_trigger references an unknown source_id")
     sections = revised.get("sections") or []
@@ -134,8 +130,8 @@ def validate_revision(original: dict[str, Any], revised: dict[str, Any]) -> None
                     raise ValueError("fact must be an object")
                 label = str(fact.get("conclusion") or "").strip()
                 data = str(fact.get("data") or "").strip()
-                if not CHINESE_LABEL.fullmatch(label):
-                    raise ValueError("fact conclusion must be 2-12 Chinese characters")
+                if not label:
+                    raise ValueError("fact conclusion is empty")
                 if not data or text_len(f"{label}：{data}") > 150:
                     raise ValueError("fact paragraph is empty or exceeds 150 characters")
                 if not set(map(str, fact.get("source_ids") or [])).issubset(source_ids):
@@ -286,7 +282,7 @@ def initial_system() -> str:
     return """你是网易财经资深选题编辑，负责生成后质量改写，不负责重新选题。
 只修改写作表达，不改变topic_id、状态、选题结论、数字、来源、source_id或事实边界。
 只选择真正服务主线的对应信源；允许不用某条输入信源，但保留的source_id只能来自输入且必须绑定到其实际支持的段落，不得改名、新增或改写来源内容。
-参照范例的风格：多段短段落，每段不超过150字；每段开头用2至12个汉字概括本段；从最新触发、核心问题、关键证据到当前意义形成一条完整、不断裂的主线，权威信源围绕主线，写出深层经营问题。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不允许用标题、板块名、提纲、信源或占位式待核句凑量，不设置固定条数、字符数或字数阈值，也不得机械拆句。
+参照范例的风格：多段短段落，每段不超过150字；每段开头用简洁、准确且贴合本段的短语概括，不按字数或字符类型设硬门槛；从最新触发、核心问题、关键证据到当前意义形成一条完整、不断裂的主线，权威信源围绕主线，写出深层经营问题。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不允许用标题、板块名、提纲、信源或占位式待核句凑量，不设置固定条数、字符数或字数阈值，也不得机械拆句。
 根据每题材料自然安排段落和板块。异常结果、形成原因、持续性或行业参照只是可选的组织视角，不要求凑齐，不限定顺序和数量；短快讯可以只保留事件、影响和必要背景，材料丰富的选题再充分展开。
 必须把输入中的contradictions逐题改写为本题特有的事实张力；不得复制通用占位句、作者工作提示语或其他题的矛盾。
 必须保留所有可核验数字的原口径，不得从范例借数字。输出严格JSON：
@@ -300,7 +296,7 @@ def initial_system() -> str:
 
 def final_system() -> str:
     return """你是网易财经终稿编辑。保留此前DeepSeek改写和前文判断，逐条核对Codex复审意见；存在的问题必须改正，不存在的问题在issue_verdicts中标记exists:false，不得为了迎合意见制造事实。
-只修改写作字段，不改变topic_id、状态、数字、来源和source_id。必须逐题重写contradictions，使每条都由本题具体事实和数据构成；不得保留通用占位句、工作提示语，也不得与其他题复制相同矛盾。每段不超过150字，段前有2至12字总括；保证从最新触发、核心问题、关键证据到当前意义形成一条完整主线，并按材料自然递进，不机械套用固定板块或“结果、原因、检验”三段式。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不设置固定条数、字符数或字数阈值，也不得机械拆句凑数。正文清晰、短而密。输出严格JSON：
+只修改写作字段，不改变topic_id、状态、数字、来源和source_id。必须逐题重写contradictions，使每条都由本题具体事实和数据构成；不得保留通用占位句、工作提示语，也不得与其他题复制相同矛盾。每段不超过150字，段首用简洁、准确且贴合本段的短语总括，不按字数或字符类型设硬门槛；保证从最新触发、核心问题、关键证据到当前意义形成一条完整主线，并按材料自然递进，不机械套用固定板块或“结果、原因、检验”三段式。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不设置固定条数、字符数或字数阈值，也不得机械拆句凑数。正文清晰、短而密。输出严格JSON：
 只保留服务主线的信源；允许删去未使用信源，但不得新增、改名或改写source_id及来源内容。
 {"topic_id":"...","issue_verdicts":[{"issue":"...","exists":true,"action":"已修正/无需修正/无法修正"}],"revised_topic":{同第一轮revised_topic结构}}"""
 
