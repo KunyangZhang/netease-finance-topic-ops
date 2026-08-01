@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import collect_named_sources as collector
-from validate_outputs import validate_web
+from validate_outputs import validate_contradictions, validate_web
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +33,14 @@ class ProductionContractTests(unittest.TestCase):
         self.assertIn("references/final-quality-loop.md", text)
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
+
+    def test_editorial_prompt_uses_evidence_driven_length_and_structure(self) -> None:
+        text = (ROOT / "references" / "editorial-working-prompt.md").read_text(encoding="utf-8")
+        self.assertIn("未注明时不设默认字数", text)
+        self.assertIn("一条不断裂的完整主线", text)
+        self.assertIn("不要求凑齐“结果、原因、检验”", text)
+        self.assertNotIn("800 至 1300 字", text)
+        self.assertNotIn("拆出 2 至 3 个板块", text)
 
     def test_removed_selection_vetoes_do_not_return(self) -> None:
         gate = (ROOT / "references" / "selection-value-gate.md").read_text(encoding="utf-8")
@@ -71,10 +79,34 @@ class ProductionContractTests(unittest.TestCase):
             (root / "audit.html").write_text("固定六源审计", encoding="utf-8")
             self.assertTrue(validate_web(root, docx, xlsx, db)["complete"])
 
-    def test_directed_topics_use_the_directed_source_exception(self) -> None:
+    def test_validation_accepts_trusted_citable_sources_without_an_official_page(self) -> None:
         source = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
         self.assertIn("d.actor='website-adhoc'", source)
-        self.assertIn("upper(s.grade)='S' AND s.directly_citable=1", source)
+        self.assertIn("upper(s.grade) IN ('S','A','B')", source)
+        self.assertNotIn("候选补证后的S级资料不足20条", source)
+
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("官方原文和一手文件优先，但不是选题成立的硬门槛", skill)
+        self.assertIn("不设置S级资料数量配额", skill)
+
+    def test_daily_delivery_requires_at_least_two_topics_without_an_upper_limit(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        validator = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
+        self.assertIn("每日正式任务最终报送至少2条，不设数量上限", skill)
+        self.assertNotIn("报送选题超过4条", (ROOT / "scripts" / "generate_report.py").read_text(encoding="utf-8"))
+        self.assertIn("每日正式报送不足2条", validator)
+        self.assertNotIn("0至4", skill)
+        self.assertNotIn("final_count >", validator)
+
+    def test_validation_rejects_generic_or_cross_topic_contradictions(self) -> None:
+        rows = [
+            ("topic-1", json.dumps(["现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性"], ensure_ascii=False)),
+            ("topic-2", json.dumps(["相同的具体矛盾"], ensure_ascii=False)),
+            ("topic-3", json.dumps(["相同的具体矛盾"], ensure_ascii=False)),
+        ]
+        violations = validate_contradictions(rows)
+        self.assertTrue(any("通用矛盾模板" in item for item in violations))
+        self.assertTrue(any("跨题重复矛盾" in item for item in violations))
 
 
 if __name__ == "__main__":

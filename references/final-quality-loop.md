@@ -50,7 +50,7 @@ Codex读取第一轮完整结果、`deepseek-first-pass-topics.json`和`assets/e
 }
 ```
 
-每个正式报送题必须恰有一条复审记录。意见至少检查标题信息密度、段落长度、段首总括、唯一主线、矛盾递进、权威信源是否围绕主线、深层经营含义和事实边界。
+每个正式报送题必须恰有一条复审记录。意见至少检查标题信息密度、`contradictions`是否逐题具体且没有跨题重复、段落长度、段首总括、主线是否完整且不断裂、各段是否依证据自然递进、是否存在机械套用固定板块、权威信源是否围绕主线、深层经营含义和事实边界。还要按稿件形态对照范例的有效信息量和数据密度，判断是否明显偏薄；标题、类型行、板块标题、提纲、信源和占位式待核句不能用来凑量。不得设置固定条数、字符数或字数阈值，也不得机械拆句凑数。
 
 ## 第二轮DeepSeek与发布
 
@@ -65,6 +65,23 @@ sh scripts/run_editorial_quality_pass.sh \
   --source-input "$DELIVERY/processed-topics.json" \
   --output "$QUALITY/final-processed-topics.json" \
   --audit "$QUALITY/deepseek-final-pass.json"
+python scripts/apply_editorial_overrides.py \
+  --base "$DELIVERY/candidates.json" \
+  --overrides "$QUALITY/final-processed-topics.json" \
+  --allow-full-topic-payload \
+  --output "$QUALITY/candidates-final.json"
+mv "$QUALITY/candidates-final.json" "$DELIVERY/candidates.json"
+python scripts/topic_ops.py ingest \
+  --require-editorial-dispositions \
+  --db "$DELIVERY/topic-ledger.sqlite" \
+  --input "$DELIVERY/candidates.json" \
+  --output "$DELIVERY/processed-topics.json"
+python scripts/topic_ops.py export \
+  --db "$DELIVERY/topic-ledger.sqlite" \
+  --output "$DELIVERY/ledger-export.json"
+python scripts/build_workbook_fallback.py \
+  --input "$DELIVERY/ledger-export.json" \
+  --output "$DELIVERY/$RUN_DATE-topic-ledger.xlsx"
 python scripts/generate_report.py \
   --input "$QUALITY/final-processed-topics.json" \
   --output "$DELIVERY/$RUN_DATE-finance-topics.docx"
@@ -74,4 +91,4 @@ python scripts/render_daily_dashboard.py \
   --delivery-dir delivery
 ```
 
-第二轮必须把第一轮DeepSeek响应作为`assistant`前文保留，再把Codex意见作为后续`user`消息发送。第二轮输出直接作为最终稿，不再将校验结果或新增意见发给DeepSeek。终稿发布前只运行确定性文件校验。质量脚本允许删除不服务主线的未使用信源，并自动丢弃陌生`source_id`，不因解释/检验信源数量机械退回；未知数字、超过150字的段落和缺少多段正文仍会阻止发布，原台账中的完整信源不受影响。
+第二轮必须把第一轮DeepSeek响应作为`assistant`前文保留，再把Codex意见作为后续`user`消息发送。第二轮输出直接作为最终稿，不再将校验结果或新增意见发给DeepSeek。终稿发布前只运行确定性文件校验。质量脚本允许删除不服务主线的未使用信源，并自动丢弃陌生`source_id`，不因解释/检验信源数量机械退回；未知数字、超过150字的段落、缺少多段正文、缺失逐题矛盾或跨题重复矛盾都会阻止发布，原台账中的完整信源不受影响。

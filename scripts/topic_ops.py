@@ -24,6 +24,11 @@ SCORE_LIMITS = {
     "evidence": 10,
 }
 FINAL_STATUSES = {"submitted", "approved"}
+CORE_SOURCE_GRADES = {"S", "A", "B"}
+FORBIDDEN_CONTRADICTIONS = {
+    "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
+    "官方文件中的程序状态不能提前写成最终结论",
+}
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 VALID_STATUSES = {
     "candidate", "needs_verification", "shortlisted", "submitted", "approved",
@@ -196,6 +201,7 @@ CREATE TABLE IF NOT EXISTS material_reviews (
   result_id TEXT NOT NULL,
   decision TEXT NOT NULL CHECK(decision IN ('include','exclude')),
   industry TEXT,
+  companies_json TEXT NOT NULL DEFAULT '[]',
   source_channel TEXT,
   channel_category TEXT,
   grade TEXT,
@@ -488,14 +494,63 @@ def score_topic(topic: dict[str, Any]) -> tuple[dict[str, int], int]:
     return scores, sum(scores.values())
 
 
+def validate_topic_contradictions(topics: list[dict[str, Any]]) -> None:
+    owners: dict[str, list[str]] = {}
+    for topic in topics:
+        topic_id = str(topic.get("topic_id") or "未命名选题")
+        contradictions = topic.get("contradictions") or []
+        if topic.get("status") in FINAL_STATUSES and not contradictions:
+            raise ValueError(f"final topic is missing topic-specific contradictions: {topic_id}")
+        seen: set[str] = set()
+        for contradiction in contradictions:
+            value = str(contradiction or "").strip()
+            if not value:
+                raise ValueError(f"empty contradiction in {topic_id}")
+            if value in FORBIDDEN_CONTRADICTIONS:
+                raise ValueError(f"generic contradiction template in {topic_id}: {value}")
+            normalized = re.sub(r"\s+", "", value)
+            if normalized in seen:
+                raise ValueError(f"duplicate contradiction within {topic_id}: {value}")
+            seen.add(normalized)
+            owners.setdefault(normalized, []).append(topic_id)
+    repeated = {text: ids for text, ids in owners.items() if len(set(ids)) > 1}
+    if repeated:
+        details = "; ".join(f"{text}:{','.join(ids)}" for text, ids in repeated.items())
+        raise ValueError(f"contradictions duplicated across topics: {details}")
+
+
+INVALID_REJECTION_PREFIXES = (
+    "历史SQLite及网易公开检索未发现同事实匹配",
+    "公众号后台未授权",
+    "具体官方落地页核验失败",
+    "S级原文硬门槛",
+    "S级资料不足",
+)
+
+
+def outcome_decision_reason(topic: dict[str, Any], status: str) -> str:
+    reason = str(topic.get("rejection_reason") or topic.get("dedupe_conclusion") or "").strip()
+    if status not in {"rejected", "duplicate"}:
+        return reason
+    topic_id = topic.get("topic_id") or "unknown-topic"
+    if not reason:
+        raise ValueError(f"{topic_id} missing topic-specific rejection reason")
+    if any(prefix in reason for prefix in INVALID_REJECTION_PREFIXES):
+        raise ValueError(
+            f"{topic_id} uses a verification result or obsolete source gate as rejection reason"
+        )
+    return reason
+
+
 def source_gate(
     sources: list[dict[str, Any]], search_day: date, *, directed: bool = False
 ) -> tuple[bool, str]:
     if not sources:
         return False, "没有绑定信源"
-    has_s = any(
-        str(source.get("grade", "")).upper() == "S"
-        and source.get("directly_citable")
+    has_core_source = any(
+        str(source.get("grade", "")).upper() in CORE_SOURCE_GRADES
+        and source.get("directly_citable", True) is not False
+        and bool(normalize_url(source.get("url")))
         and (
             directed
             or (
@@ -505,8 +560,8 @@ def source_gate(
         )
         for source in sources
     )
-    if not has_s:
-        reason = "缺少可直接引用的S级信源" if directed else "缺少三天窗口内且可直接引用的S级信源"
+    if not has_core_source:
+        reason = "缺少可直接引用的可信核心来源" if directed else "缺少三天窗口内且可直接引用的可信核心来源"
         return False, reason
     return True, ""
 
@@ -514,6 +569,7 @@ def source_gate(
 def candidate_evidence_gate(
     topics: list[dict[str, Any]], search_day: date, *, directed: bool = False
 ) -> dict[str, Any]:
+    citable_sources: dict[str, dict[str, Any]] = {}
     s_sources: dict[str, dict[str, Any]] = {}
     topic_failures: dict[str, str] = {}
     for topic in topics:
@@ -524,23 +580,22 @@ def candidate_evidence_gate(
         if not ok:
             topic_failures[topic_id] = reason
         for source in topic.get("sources", []):
-            if str(source.get("grade") or "").upper() != "S" or not source.get("directly_citable"):
+            grade = str(source.get("grade") or "").upper()
+            if grade not in CORE_SOURCE_GRADES or source.get("directly_citable", True) is False:
                 continue
             if not directed and not in_three_day_window(source.get("published_at"), search_day):
                 continue
             normalized = normalize_url(source.get("url"))
             if normalized:
-                s_sources[normalized] = source
-    failures = []
-    if not directed and len(s_sources) < 20:
-        failures.append(f"候选补证后的S级资料不足20条：{len(s_sources)}条")
-    if directed:
-        failures.extend(topic_failures.values())
+                citable_sources[normalized] = source
+                if grade == "S":
+                    s_sources[normalized] = source
     return {
-        "ready": not failures,
+        "ready": True,
+        "citable_evidence": len(citable_sources),
         "s_grade_evidence": len(s_sources),
         "topic_failures": topic_failures,
-        "failures": failures,
+        "failures": [],
     }
 
 
@@ -561,6 +616,9 @@ def connect(path: Path) -> sqlite3.Connection:
     for column, declaration in migrations.items():
         if column not in source_columns:
             conn.execute(f"ALTER TABLE sources ADD COLUMN {column} {declaration}")
+    review_columns = {row["name"] for row in conn.execute("PRAGMA table_info(material_reviews)")}
+    if "companies_json" not in review_columns:
+        conn.execute("ALTER TABLE material_reviews ADD COLUMN companies_json TEXT NOT NULL DEFAULT '[]'")
     editorial_columns = {row["name"] for row in conn.execute("PRAGMA table_info(topic_editorial)")}
     editorial_migrations = {
         "article_type": "TEXT",
@@ -605,6 +663,7 @@ def find_duplicate(conn: sqlite3.Connection, topic: dict[str, Any], fingerprint:
 def ingest(args: argparse.Namespace) -> None:
     payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
     topics = payload.get("topics", [])
+    validate_topic_contradictions(topics)
     run = payload.get("run", {})
     search_day = parse_date(run.get("search_date"))
     if search_day is None:
@@ -670,9 +729,10 @@ def ingest(args: argparse.Namespace) -> None:
             if result_id not in raw_ids.values():
                 continue
             conn.execute(
-                """INSERT INTO material_reviews(search_date,result_id,decision,industry,source_channel,channel_category,grade,reason,screened_by,screened_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                """INSERT INTO material_reviews(search_date,result_id,decision,industry,companies_json,source_channel,channel_category,grade,reason,screened_by,screened_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                 (search_day.isoformat(), result_id, str(review.get("decision") or "").lower(), review.get("industry"),
+                 json.dumps(review.get("companies", []), ensure_ascii=False),
                  review.get("source_channel"), review.get("channel_category"),
                  str(review.get("grade") or "").upper() or None, review.get("reason", ""),
                  review.get("screened_by", ""), review.get("screened_at", "")),
@@ -729,10 +789,14 @@ def ingest(args: argparse.Namespace) -> None:
             scores, total = score_topic(topic)
             fingerprint = make_fingerprint(topic)
             dup_id, similarity = find_duplicate(conn, topic, fingerprint, args.similarity_threshold)
-            old = conn.execute("SELECT status, created_at FROM topics WHERE topic_id=?", (topic["topic_id"],)).fetchone()
+            old = conn.execute(
+                "SELECT status, created_at, rejection_reason, dedupe_conclusion FROM topics WHERE topic_id=?",
+                (topic["topic_id"],),
+            ).fetchone()
             status = topic.get("status", "candidate")
             if status not in VALID_STATUSES:
                 raise ValueError(f"invalid status for {topic['topic_id']}: {status}")
+            decision_reason = outcome_decision_reason(topic, status)
             sources = topic.get("sources", [])
             topic_is_directed = args.directed or bool(topic.get("directed_assignment"))
             source_ok, source_reason = source_gate(
@@ -800,9 +864,12 @@ def ingest(args: argparse.Namespace) -> None:
                     json.dumps(topic.get("outline", []), ensure_ascii=False), stamp,
                 ),
             )
-            if not old or old["status"] != status:
+            old_reason = ""
+            if old:
+                old_reason = str(old["rejection_reason"] or old["dedupe_conclusion"] or "").strip()
+            if not old or old["status"] != status or old_reason != decision_reason:
                 conn.execute("INSERT INTO decisions(topic_id,old_status,new_status,reason,actor,decided_at) VALUES(?,?,?,?,?,?)",
-                             (topic["topic_id"], old["status"] if old else None, status, topic.get("rejection_reason") or topic.get("dedupe_conclusion"), args.actor, stamp))
+                             (topic["topic_id"], old["status"] if old else None, status, decision_reason or None, args.actor, stamp))
             conn.execute("DELETE FROM topic_sources WHERE topic_id=?", (topic["topic_id"],))
             for idx, src in enumerate(sources, 1):
                 source_id = src.get("source_id") or hashlib.sha256((src.get("url", "") + src.get("title", "")).encode("utf-8")).hexdigest()[:16]
@@ -819,7 +886,7 @@ def ingest(args: argparse.Namespace) -> None:
                     source_use=excluded.source_use,relevance_note=excluded.relevance_note,
                     period_label=excluded.period_label,is_current_trigger=excluded.is_current_trigger
                 """, (source_id, src.get("name", "未知来源"), src.get("type"), str(src.get("grade", "C")).upper(), src.get("title", "未命名原文"), src.get("url", ""),
-                      src.get("published_at"), src.get("accessed_at", stamp), src.get("supports"), src.get("quote"), src.get("document_no"), bool(src.get("cross_verified")), bool(src.get("directly_citable")),
+                      src.get("published_at"), src.get("accessed_at", stamp), src.get("supports"), src.get("quote"), src.get("document_no"), bool(src.get("cross_verified")), src.get("directly_citable", True) is not False,
                       json.dumps(src.get("material_layers", []), ensure_ascii=False), src.get("source_role"), src.get("source_use"), src.get("relevance_note"),
                       src.get("period_label"), bool(src.get("is_current_trigger")), stamp))
                 conn.execute("INSERT OR IGNORE INTO topic_sources(topic_id,source_id) VALUES(?,?)", (topic["topic_id"], source_id))

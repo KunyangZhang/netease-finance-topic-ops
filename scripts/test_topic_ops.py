@@ -10,6 +10,37 @@ import topic_ops
 
 
 class GateTests(unittest.TestCase):
+    def test_rejected_topic_requires_a_specific_current_reason(self) -> None:
+        with self.assertRaisesRegex(ValueError, "missing topic-specific rejection reason"):
+            topic_ops.outcome_decision_reason({"topic_id": "t1"}, "rejected")
+        with self.assertRaisesRegex(ValueError, "obsolete source gate"):
+            topic_ops.outcome_decision_reason({
+                "topic_id": "t2",
+                "rejection_reason": "具体官方落地页核验失败，无法满足S级原文硬门槛",
+            }, "rejected")
+        with self.assertRaisesRegex(ValueError, "verification result"):
+            topic_ops.outcome_decision_reason({
+                "topic_id": "t3",
+                "dedupe_conclusion": "历史SQLite及网易公开检索未发现同事实匹配；公众号后台未授权",
+            }, "duplicate")
+        reason = "现有材料只有召回总量，缺少车型、缺陷和补救措施，无法形成准确快讯"
+        self.assertEqual(topic_ops.outcome_decision_reason({
+            "topic_id": "t4", "rejection_reason": reason,
+        }, "rejected"), reason)
+
+    def test_ingest_contract_rejects_generic_cross_topic_contradictions(self) -> None:
+        with self.assertRaisesRegex(ValueError, "generic contradiction template"):
+            topic_ops.validate_topic_contradictions([{
+                "topic_id": "t1",
+                "status": "candidate",
+                "contradictions": ["官方文件中的程序状态不能提前写成最终结论"],
+            }])
+        with self.assertRaisesRegex(ValueError, "duplicated across topics"):
+            topic_ops.validate_topic_contradictions([
+                {"topic_id": "t1", "status": "candidate", "contradictions": ["同一句具体矛盾"]},
+                {"topic_id": "t2", "status": "rejected", "contradictions": ["同一句具体矛盾"]},
+            ])
+
     def test_s_grade_aggregator_item_counts_its_direct_source_url(self) -> None:
         item = {
             "source_channel": "36氪",
@@ -52,19 +83,40 @@ class GateTests(unittest.TestCase):
         self.assertTrue(gate["ready"], gate["failures"])
         self.assertEqual(gate["s_grade_materials"], 0)
 
-    def test_twenty_s_sources_are_checked_after_candidates_exist(self) -> None:
-        def source(index: int) -> dict:
-            return {
-                "url": f"https://official.example.com/{index}",
-                "published_at": "2026-07-29",
-                "grade": "S",
-                "directly_citable": True,
-            }
+    def test_candidate_evidence_has_no_s_grade_quota(self) -> None:
+        topics = [{"topic_id": "t1", "sources": [{
+            "url": "https://authoritative.example.com/report",
+            "published_at": "2026-07-29",
+            "grade": "A",
+            "directly_citable": True,
+        }]}]
+        gate = topic_ops.candidate_evidence_gate(topics, date(2026, 7, 29))
+        self.assertTrue(gate["ready"], gate["failures"])
+        self.assertEqual(gate["citable_evidence"], 1)
+        self.assertEqual(gate["s_grade_evidence"], 0)
 
-        topics = [{"topic_id": "t1", "sources": [source(index) for index in range(19)]}]
-        self.assertFalse(topic_ops.candidate_evidence_gate(topics, date(2026, 7, 29))["ready"])
-        topics[0]["sources"].append(source(19))
-        self.assertTrue(topic_ops.candidate_evidence_gate(topics, date(2026, 7, 29))["ready"])
+    def test_authoritative_media_can_support_current_core_event(self) -> None:
+        sources = [{
+            "url": "https://authoritative.example.com/original-report",
+            "published_at": "2026-07-29",
+            "grade": "A",
+            "directly_citable": True,
+            "is_current_trigger": True,
+        }]
+        ready, reason = topic_ops.source_gate(sources, date(2026, 7, 29))
+        self.assertTrue(ready, reason)
+
+    def test_search_summary_or_low_grade_clue_cannot_support_core_event(self) -> None:
+        sources = [{
+            "url": "https://aggregator.example.com/search-result",
+            "published_at": "2026-07-29",
+            "grade": "C",
+            "directly_citable": True,
+            "is_current_trigger": True,
+        }]
+        ready, reason = topic_ops.source_gate(sources, date(2026, 7, 29))
+        self.assertFalse(ready)
+        self.assertIn("可信核心来源", reason)
 
     def test_historical_financials_are_allowed_with_a_current_core_source(self) -> None:
         sources = [

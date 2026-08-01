@@ -25,6 +25,39 @@ ARTICLE_CLASSES = {
     "deep_feature": ("深度稿件", "约1周", "围绕主线按需组织"),
 }
 REQUIRED_COLLECTION_SOURCES = ("界面新闻", "澎湃新闻", "虎嗅", "36氪", "金错刀", "腾讯新闻 CLI")
+CORE_SOURCE_GRADES_SQL = "'S','A','B'"
+FORBIDDEN_CONTRADICTIONS = {
+    "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
+    "官方文件中的程序状态不能提前写成最终结论",
+}
+
+
+def validate_contradictions(rows) -> list[str]:
+    violations: list[str] = []
+    owners: dict[str, list[str]] = {}
+    for topic_id, raw in rows:
+        try:
+            contradictions = json.loads(raw or "[]")
+        except json.JSONDecodeError:
+            violations.append(f"{topic_id}:矛盾字段不是有效JSON")
+            continue
+        if not isinstance(contradictions, list) or not contradictions:
+            violations.append(f"{topic_id}:缺少逐题矛盾")
+            continue
+        for contradiction in contradictions:
+            value = str(contradiction or "").strip()
+            if not value:
+                violations.append(f"{topic_id}:存在空矛盾")
+                continue
+            if value in FORBIDDEN_CONTRADICTIONS:
+                violations.append(f"{topic_id}:使用通用矛盾模板")
+            normalized = re.sub(r"\s+", "", value)
+            owners.setdefault(normalized, []).append(str(topic_id))
+    for text, topic_ids in owners.items():
+        unique_ids = list(dict.fromkeys(topic_ids))
+        if len(unique_ids) > 1:
+            violations.append(f"跨题重复矛盾:{text}:{','.join(unique_ids)}")
+    return violations
 
 
 def validate_db(path: Path) -> dict:
@@ -42,6 +75,11 @@ def validate_db(path: Path) -> dict:
         "SELECT COUNT(*) FROM topics WHERE status IN ('submitted','approved') AND discovered_date=?",
         (report_date,),
     ).fetchone()[0] if report_date else 0
+    contradiction_rows = conn.execute(
+        "SELECT topic_id,contradictions_json FROM topics WHERE status IN ('submitted','approved') AND discovered_date=?",
+        (report_date,),
+    ).fetchall() if report_date else []
+    contradiction_violations = validate_contradictions(contradiction_rows)
     material_count = conn.execute(
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND search_date=?", (report_date,)
     ).fetchone()[0] if report_date else 0
@@ -70,12 +108,21 @@ def validate_db(path: Path) -> dict:
              AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)""",
         (report_date, report_date, report_date),
     ).fetchone()[0] if report_date else 0
-    final_without_s = conn.execute(
+    citable_evidence_count = conn.execute(
+        f"""SELECT COUNT(DISTINCT s.url) FROM sources s
+           JOIN topic_sources ts ON ts.source_id=s.source_id
+           JOIN topics t ON t.topic_id=ts.topic_id
+           WHERE t.discovered_date=? AND upper(s.grade) IN ({CORE_SOURCE_GRADES_SQL})
+             AND s.directly_citable!=0
+             AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)""",
+        (report_date, report_date, report_date),
+    ).fetchone()[0] if report_date else 0
+    final_without_citable = conn.execute(
         """SELECT COUNT(*) FROM topics t
            WHERE t.status IN ('submitted','approved') AND t.discovered_date=?
              AND NOT EXISTS (
                SELECT 1 FROM topic_sources ts JOIN sources s ON s.source_id=ts.source_id
-               WHERE ts.topic_id=t.topic_id AND upper(s.grade)='S' AND s.directly_citable=1
+               WHERE ts.topic_id=t.topic_id AND upper(s.grade) IN ('S','A','B') AND s.directly_citable!=0
                  AND s.is_current_trigger=1
                  AND date(substr(s.published_at, 1, 10)) BETWEEN date(?, '-2 day') AND date(?)
              )
@@ -87,7 +134,7 @@ def validate_db(path: Path) -> dict:
                )
                AND EXISTS (
                  SELECT 1 FROM topic_sources ts JOIN sources s ON s.source_id=ts.source_id
-                 WHERE ts.topic_id=t.topic_id AND upper(s.grade)='S' AND s.directly_citable=1
+                 WHERE ts.topic_id=t.topic_id AND upper(s.grade) IN ('S','A','B') AND s.directly_citable!=0
                )
              )""",
         (report_date, report_date, report_date),
@@ -163,11 +210,12 @@ def validate_db(path: Path) -> dict:
             errors.append(f"来源缺少主线用途:{','.join(invalid_sources)}")
         if errors:
             coverage_violations.append(f"{topic_id}({'；'.join(errors)})")
-    if orphan_count or final_without_s or coverage_violations:
+    if orphan_count or final_without_citable or coverage_violations or contradiction_violations:
         raise ValueError(
             "SQLite integrity failed: "
-            f"orphans={orphan_count}, final_without_s={final_without_s}, "
-            f"coverage_violations={coverage_violations}"
+            f"orphans={orphan_count}, final_without_citable={final_without_citable}, "
+            f"coverage_violations={coverage_violations}, "
+            f"contradiction_violations={contradiction_violations}"
         )
     failures = []
     if material_count < 100:
@@ -176,8 +224,8 @@ def validate_db(path: Path) -> dict:
         failures.append(f"固定六源未全部执行：{', '.join(missing_sources)}")
     if incomplete_sources:
         failures.append(f"固定六源存在失败：{', '.join(sorted(set(incomplete_sources)))}")
-    if s_evidence_count < 20:
-        failures.append(f"候选补证后的S级资料不足20条：{s_evidence_count}条")
+    if final_count < 2:
+        failures.append(f"每日正式报送不足2条：{final_count}条")
     return {
         "topics": topic_count,
         "sources": source_count,
@@ -188,8 +236,10 @@ def validate_db(path: Path) -> dict:
         "tencent_news_materials": tencent_count,
         "s_grade_materials": s_material_count,
         "s_grade_evidence": s_evidence_count,
-        "final_without_s": final_without_s,
+        "citable_evidence": citable_evidence_count,
+        "final_without_citable": final_without_citable,
         "coverage_violations": coverage_violations,
+        "contradiction_violations": contradiction_violations,
         "complete": not failures,
         "failures": failures,
     }

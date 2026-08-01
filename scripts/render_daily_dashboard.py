@@ -35,7 +35,7 @@ def metrics(processed: dict) -> str:
     values = (
         (gate["raw_window_materials"], "原始资料"),
         (gate["qualified_materials"], "语义合格"),
-        (evidence["s_grade_evidence"], "S级补证"),
+        (evidence.get("citable_evidence", evidence.get("s_grade_evidence", 0)), "可信补证"),
         (candidates, "高潜候选"),
         (final, "报送选题"),
     )
@@ -61,7 +61,7 @@ def run_summary(processed: dict) -> str:
 def index_html(processed: dict, delivery: str) -> str:
     search_date = processed["run"]["search_date"]
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>网易财经选题交付</title><style>{STYLE}</style></head><body>
-<header><h1>{chinese_date(search_date)}网易财经选题交付</h1><p>按来源时间窗口采集，逐条语义审核，候选形成后定向补充官方证据。</p></header><main>
+<header><h1>{chinese_date(search_date)}网易财经选题交付</h1><p>按来源时间窗口采集，逐条语义审核，候选形成后定向补充一手资料、权威原创报道和交叉验证来源。</p></header><main>
 {metrics(processed)}
 <h2>最终交付</h2><div class="links"><a class="primary" href="/{delivery}/{search_date}-finance-topics.docx">下载 Word</a><a class="primary" href="/{delivery}/{search_date}-topic-ledger.xlsx">下载 Excel</a><a href="/audit.html">查看选题审计</a><a href="/{delivery}/topic-ledger.sqlite">SQLite 台账</a></div>
 <h2>原始与审核数据</h2><div class="links"><a href="/source-tests.html">全来源采集</a><a href="/raw-materials.json">原始 JSON</a><a href="/deepseek-material-reviews.json">语义审核 JSON</a><a href="/{delivery}/high-potential-candidates.json">高潜候选</a><a href="/{delivery}/processed-topics.json">完整流程</a></div>
@@ -78,22 +78,26 @@ def audit_html(processed: dict, delivery: str) -> str:
         status = topic.get("status", "candidate")
         reason = topic.get("rejection_reason") or topic.get("selection_reason") or topic.get("dedupe_conclusion") or "完成立项与补证"
         article_class = topic.get("article_class_label") or "不报送"
-        s_count = sum(source.get("grade") == "S" for source in topic.get("sources", []))
+        citable_count = sum(
+            str(source.get("grade") or "").upper() in {"S", "A", "B"}
+            and source.get("directly_citable", True) is not False
+            for source in topic.get("sources", [])
+        )
         rows.append(
             "<tr>"
             f"<td>{rank}</td><td><span class=\"title\">{html.escape(topic.get('company',''))}</span><br>{html.escape(topic.get('latest_event',''))}</td>"
-            f"<td>{html.escape(article_class)}</td><td class=\"score\">{topic.get('score_total',0)}</td><td>{s_count}</td>"
+            f"<td>{html.escape(article_class)}</td><td class=\"score\">{topic.get('score_total',0)}</td><td>{citable_count}</td>"
             f"<td class=\"{'ok' if status in {'submitted','approved'} else 'limited'}\">{html.escape(status)}</td>"
             f"<td>{html.escape(reason)}</td></tr>"
         )
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>选题审计</title><style>{STYLE}</style></head><body>
-<header><h1>{chinese_date(search_date)}选题审计</h1><p>原始池逐条语义审核后形成候选，再定向补充交易所、监管和公司正式文件。</p></header><main>
+<header><h1>{chinese_date(search_date)}选题审计</h1><p>原始池逐条语义审核后形成候选，再定向补充可直接引用的可信来源。</p></header><main>
 {metrics(processed)}
 <div class="links"><a href="/">返回首页</a><a href="/{delivery}/high-potential-candidates.json">候选 JSON</a><a href="/{delivery}/candidate-evaluations.json">逐条处置</a></div>
 <h2>门槛结论</h2><p><span class="ok">原始池通过</span>：{gate['raw_window_materials']}条资料全部审核，纳入{gate['qualified_materials']}条、排除{gate['excluded_materials']}条；界面与澎湃{gate['authoritative_media_materials']}条，虎嗅、36氪与金错刀{gate['business_media_materials']}条。</p>
-<p><span class="ok">候选补证通过</span>：S级资料按规范化URL去重{evidence['s_grade_evidence']}条，{sum(topic.get('status') in {'submitted','approved'} for topic in processed['topics'])}条报送选题各自绑定至少1条可直接引用的S级原文；最终数量允许为0至4条。</p>
+<p><span class="ok">候选补证通过</span>：可直接引用的S/A/B级可信来源按规范化URL去重{evidence.get('citable_evidence', evidence.get('s_grade_evidence', 0))}条，{sum(topic.get('status') in {'submitted','approved'} for topic in processed['topics'])}条报送选题各自绑定至少1条可信核心来源；官方原文优先但不是硬门槛，每日最终至少2条且不设数量上限。</p>
 <p><span class="limited">查重限制</span>：网易财经与网易号外公开检索未返回匹配结果；公开无结果不证明内容不存在，公众号后台未授权未检查。</p>
-<h2>候选处置</h2><div class="table-wrap"><table><thead><tr><th>排序</th><th>公司与事件</th><th>稿件形态</th><th>评分</th><th>S级</th><th>处置</th><th>理由</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+<h2>候选处置</h2><div class="table-wrap"><table><thead><tr><th>排序</th><th>公司与事件</th><th>稿件形态</th><th>评分</th><th>可信来源</th><th>处置</th><th>理由</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 </main></body></html>"""
 
 

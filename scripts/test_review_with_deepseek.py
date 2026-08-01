@@ -36,6 +36,7 @@ def included(result_id: str) -> dict:
         "result_id": result_id,
         "decision": "include",
         "industry": "零售",
+        "companies": ["测试公司"],
         "source_channel": "测试来源",
         "channel_category": "authoritative_media",
         "grade": "A",
@@ -64,6 +65,9 @@ def args_for(root: Path, **overrides) -> argparse.Namespace:
 
 
 class ReviewRecoveryTests(unittest.TestCase):
+    def test_default_concurrency_is_fully_opened_to_1000(self) -> None:
+        self.assertEqual(review.DEFAULT_CONCURRENCY, 1000)
+
     def test_source_metadata_is_sent_to_reviewer(self) -> None:
         material = item("a")
         material.update({
@@ -99,6 +103,11 @@ class ReviewRecoveryTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(review.requests, "post", side_effect=fake_post):
             payload, audit = review.execute_review(args_for(Path(directory)), "secret", materials)
+            self.assertEqual(payload["schema_version"], review.REVIEW_SCHEMA_VERSION)
+            self.assertEqual(payload["company_statistics"]["included_materials"], 3)
+            self.assertEqual(payload["company_statistics"]["companies"][0], {
+                "company": "测试公司", "source_count": 3,
+            })
             self.assertEqual([row["result_id"] for row in payload["reviews"]], ["a", "b", "c"])
             self.assertEqual(request_sizes, [3, 1, 1, 1])
             self.assertEqual(audit["missing_ids"], [])
@@ -120,7 +129,9 @@ class ReviewRecoveryTests(unittest.TestCase):
             root = Path(directory)
             resumed = included("a")
             resumed.update({"screened_by": "prior-run", "screened_at": "2026-07-29T10:00:00+08:00"})
-            review.atomic_write_json(root / "checkpoint.json", {"reviews": [resumed]})
+            review.atomic_write_json(root / "checkpoint.json", {
+                "schema_version": review.REVIEW_SCHEMA_VERSION, "reviews": [resumed]
+            })
             with patch.object(review.requests, "post", side_effect=fake_post):
                 payload, audit = review.execute_review(args_for(root), "secret", materials)
             self.assertEqual(requested_ids, ["b", "c"])

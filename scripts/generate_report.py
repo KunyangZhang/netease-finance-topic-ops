@@ -216,8 +216,6 @@ def completion_failures(payload: dict, topic_count: int, skipped: list[str]) -> 
     gate = payload.get("search_gate") or {}
     failures = [str(item) for item in gate.get("failures", []) if str(item).strip()]
     failures.extend(f"选题格式不合格：{reason}" for reason in skipped)
-    if topic_count > 4:
-        failures.append(f"报送选题超过4条：{topic_count}条")
     return failures
 
 

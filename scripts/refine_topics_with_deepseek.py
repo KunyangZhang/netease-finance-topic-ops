@@ -22,8 +22,12 @@ import requests
 from docx import Document
 
 EDITABLE_FIELDS = {
-    "suggested_title", "core_question", "thesis", "main_number", "news_trigger",
+    "suggested_title", "core_question", "thesis", "main_number", "contradictions", "news_trigger",
     "sections", "outline", "increment", "interview_direction",
+}
+FORBIDDEN_CONTRADICTIONS = {
+    "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
+    "官方文件中的程序状态不能提前写成最终结论",
 }
 CHINESE_LABEL = re.compile(r"^[\u3400-\u9fff]{2,12}$")
 NUMBER = re.compile(r"\d+(?:\.\d+)?%?\s*(?:万|亿|亿元|万元|万人|万家|万件|万股|亿元)?")
@@ -80,6 +84,19 @@ def validate_revision(original: dict[str, Any], revised: dict[str, Any]) -> None
     title = str(revised.get("suggested_title") or "").strip()
     if not title or text_len(title) > 60:
         raise ValueError("suggested_title is empty or too long")
+    contradictions = revised.get("contradictions")
+    if not isinstance(contradictions, list) or not contradictions:
+        raise ValueError("contradictions must contain at least one topic-specific tension")
+    normalized_contradictions = []
+    for contradiction in contradictions:
+        value = str(contradiction or "").strip()
+        if not value:
+            raise ValueError("contradictions cannot contain empty values")
+        if value in FORBIDDEN_CONTRADICTIONS:
+            raise ValueError(f"generic contradiction template is forbidden: {value}")
+        normalized_contradictions.append(re.sub(r"\s+", "", value))
+    if len(normalized_contradictions) != len(set(normalized_contradictions)):
+        raise ValueError("contradictions must be distinct within a topic")
     triggers = revised.get("news_trigger") or []
     if not isinstance(triggers, list) or not triggers:
         raise ValueError("news_trigger must contain at least one paragraph")
@@ -135,6 +152,8 @@ def validate_revision(original: dict[str, Any], revised: dict[str, Any]) -> None
 
 
 def build_topic(original: dict[str, Any], revised: dict[str, Any]) -> dict[str, Any]:
+    if "contradictions" not in revised:
+        raise ValueError("DeepSeek revision must explicitly rewrite contradictions")
     result = copy.deepcopy(original)
     for key in EDITABLE_FIELDS:
         if key in revised:
@@ -200,6 +219,22 @@ def build_topic(original: dict[str, Any], revised: dict[str, Any]) -> dict[str, 
     return result
 
 
+def validate_no_shared_contradictions(topics: list[dict[str, Any]]) -> None:
+    owners: dict[str, list[str]] = {}
+    for topic in topics:
+        if topic.get("status") not in {"submitted", "approved", "published"}:
+            continue
+        topic_id = str(topic.get("topic_id") or "")
+        for contradiction in topic.get("contradictions") or []:
+            normalized = re.sub(r"\s+", "", str(contradiction or ""))
+            if normalized:
+                owners.setdefault(normalized, []).append(topic_id)
+    repeated = {text: ids for text, ids in owners.items() if len(set(ids)) > 1}
+    if repeated:
+        details = "; ".join(f"{text}:{','.join(ids)}" for text, ids in repeated.items())
+        raise ValueError(f"contradictions are duplicated across topics: {details}")
+
+
 def request_valid_revision(
     args: argparse.Namespace,
     messages: list[dict[str, str]],
@@ -251,10 +286,13 @@ def initial_system() -> str:
     return """你是网易财经资深选题编辑，负责生成后质量改写，不负责重新选题。
 只修改写作表达，不改变topic_id、状态、选题结论、数字、来源、source_id或事实边界。
 只选择真正服务主线的对应信源；允许不用某条输入信源，但保留的source_id只能来自输入且必须绑定到其实际支持的段落，不得改名、新增或改写来源内容。
-参照范例的风格：多段短段落，每段不超过150字；每段开头用2至12个汉字概括本段；有唯一主线、明确矛盾、结果-原因-检验递进，权威信源围绕主线，写出深层经营问题。
+参照范例的风格：多段短段落，每段不超过150字；每段开头用2至12个汉字概括本段；从最新触发、核心问题、关键证据到当前意义形成一条完整、不断裂的主线，权威信源围绕主线，写出深层经营问题。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不允许用标题、板块名、提纲、信源或占位式待核句凑量，不设置固定条数、字符数或字数阈值，也不得机械拆句。
+根据每题材料自然安排段落和板块。异常结果、形成原因、持续性或行业参照只是可选的组织视角，不要求凑齐，不限定顺序和数量；短快讯可以只保留事件、影响和必要背景，材料丰富的选题再充分展开。
+必须把输入中的contradictions逐题改写为本题特有的事实张力；不得复制通用占位句、作者工作提示语或其他题的矛盾。
 必须保留所有可核验数字的原口径，不得从范例借数字。输出严格JSON：
 {"topic_id":"...","comparison":{"gaps":["..."],"style_match":"..."},"revised_topic":{
 "suggested_title":"...","core_question":"...","thesis":"...","main_number":"...",
+"contradictions":["只属于本题、由具体事实和数据构成的矛盾或张力"],
 "news_trigger":[{"conclusion":"段首总括","text":"不超过150字的段落","source_ids":["..."]}],
 "sections":[{"title":"结论式小标题","points":[{"label":"结论式小标题","facts":[{"conclusion":"段首总括","data":"不超过150字"}],"source_ids":["..."]}]}],
 "outline":["..."],"increment":"...","interview_direction":"..."}}"""
@@ -262,7 +300,7 @@ def initial_system() -> str:
 
 def final_system() -> str:
     return """你是网易财经终稿编辑。保留此前DeepSeek改写和前文判断，逐条核对Codex复审意见；存在的问题必须改正，不存在的问题在issue_verdicts中标记exists:false，不得为了迎合意见制造事实。
-只修改写作字段，不改变topic_id、状态、数字、来源和source_id。每段不超过150字，段前有2至12字总括，主线和矛盾递进，正文清晰、短而密。输出严格JSON：
+只修改写作字段，不改变topic_id、状态、数字、来源和source_id。必须逐题重写contradictions，使每条都由本题具体事实和数据构成；不得保留通用占位句、工作提示语，也不得与其他题复制相同矛盾。每段不超过150字，段前有2至12字总括；保证从最新触发、核心问题、关键证据到当前意义形成一条完整主线，并按材料自然递进，不机械套用固定板块或“结果、原因、检验”三段式。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少；不设置固定条数、字符数或字数阈值，也不得机械拆句凑数。正文清晰、短而密。输出严格JSON：
 只保留服务主线的信源；允许删去未使用信源，但不得新增、改名或改写source_id及来源内容。
 {"topic_id":"...","issue_verdicts":[{"issue":"...","exists":true,"action":"已修正/无需修正/无法修正"}],"revised_topic":{同第一轮revised_topic结构}}"""
 
@@ -304,6 +342,7 @@ def run_initial(args: argparse.Namespace) -> None:
     output_payload = copy.deepcopy(payload)
     by_id = {t["topic_id"]: t for t in revised_topics}
     output_payload["topics"] = [by_id.get(t["topic_id"], t) for t in payload.get("topics", [])]
+    validate_no_shared_contradictions(output_payload["topics"])
     output_payload["editorial_quality"] = {"stage": "deepseek_initial", "created_at": now_iso()}
     write_json(Path(args.output), output_payload)
     write_json(Path(args.audit), {"stage": "deepseek_initial", "topics": analyses, "created_at": now_iso()})
@@ -343,6 +382,7 @@ def run_final(args: argparse.Namespace) -> None:
         response, revised, _conversation = request_valid_revision(args, messages, validation_topic)
         payload["topics"][index] = revised
         final_audit.append({"topic_id": topic["topic_id"], "response": response, "created_at": now_iso()})
+    validate_no_shared_contradictions(payload.get("topics", []))
     payload["editorial_quality"] = {"stage": "deepseek_final", "created_at": now_iso(), "codex_review": str(Path(args.codex_review))}
     write_json(Path(args.output), payload)
     write_json(Path(args.audit), {"stage": "deepseek_final", "topics": final_audit, "created_at": now_iso()})

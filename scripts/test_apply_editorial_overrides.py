@@ -14,6 +14,7 @@ def base_payload(status: str = "submitted") -> dict:
             "topic_id": "topic-1",
             "status": status,
             "suggested_title": "旧标题",
+            "contradictions": ["旧矛盾"],
             "sources": [{"source_id": "source-1", "title": "公告"}],
             "sections": [],
         }]
@@ -26,12 +27,14 @@ class ApplyEditorialOverridesTests(unittest.TestCase):
             "topics": [{
                 "topic_id": "topic-1",
                 "suggested_title": "新标题",
+                "contradictions": ["新矛盾"],
                 "news_trigger": [{"text": "最新事实", "source_ids": ["source-1"]}],
                 "sections": [{"points": [{"facts": [], "source_ids": ["source-1"]}]}],
             }]
         })
         topic = result["topics"][0]
         self.assertEqual(topic["suggested_title"], "新标题")
+        self.assertEqual(topic["contradictions"], ["新矛盾"])
         self.assertEqual(topic["status"], "submitted")
         self.assertEqual(topic["sources"], [{"source_id": "source-1", "title": "公告"}])
 
@@ -55,6 +58,29 @@ class ApplyEditorialOverridesTests(unittest.TestCase):
             apply_overrides(base_payload(), {
                 "topics": [{"topic_id": "topic-1", "status": "approved"}]
             })
+
+    def test_extracts_editorial_fields_from_full_quality_payload(self) -> None:
+        result = apply_overrides(base_payload(), {
+            "topics": [{
+                "topic_id": "topic-1",
+                "status": "submitted",
+                "contradictions": ["逐题重写后的矛盾"],
+                "sources": [],
+            }]
+        }, allow_full_topic_payload=True)
+        topic = result["topics"][0]
+        self.assertEqual(topic["contradictions"], ["逐题重写后的矛盾"])
+        self.assertEqual(topic["sources"], [{"source_id": "source-1", "title": "公告"}])
+
+    def test_full_quality_payload_skips_non_final_topics(self) -> None:
+        result = apply_overrides(base_payload("rejected"), {
+            "topics": [{
+                "topic_id": "topic-1",
+                "status": "rejected",
+                "contradictions": ["不应覆盖的矛盾"],
+            }]
+        }, allow_full_topic_payload=True)
+        self.assertEqual(result["topics"][0]["contradictions"], ["旧矛盾"])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import collections
 import getpass
 import json
 import os
@@ -22,6 +23,8 @@ import requests
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 ALLOWED_DECISIONS = {"include", "exclude"}
 ALLOWED_GRADES = {"S", "A", "B", "C", "D", None, ""}
+REVIEW_SCHEMA_VERSION = 2
+DEFAULT_CONCURRENCY = 1000
 SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定资料的标题、摘要、作者、来源和落地页信息，进行语义判断。禁止使用关键词命中、词典、正则或标题规则决定纳入与排除，也不要追求固定纳入比例。
 
 纳入：食品、餐饮、酒水、饮料、美妆、日化、服装、医药、零售、汽车和科技产业中，与企业经营、产品、渠道、价格、供应链、监管、诉讼、投融资、财务、品牌或消费者问题有关的资料。医药科研和健康内容只有在能形成企业、产品、监管或商业化选题时纳入。汽车和科技是正式选题范围，不得因行业名称直接排除。
@@ -33,7 +36,9 @@ SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定�
 信源等级：S为原始法定或直接责任主体，包括公告、财报、监管文件、政府公报、裁判文书和公司正式声明；A为界面、澎湃等权威媒体的原创采写或可追溯专业数据；B为虎嗅、36氪、金错刀等商业科技媒体原创或可信研究；C为聚合、转载、评论、营销稿和摘要；D为投诉、社交帖子、热搜、论坛及匿名爆料。必须按具体页面和实际原始出处评级，不能仅按平台名评级。
 虎嗅的is_original和source_label是页面来源元数据，可辅助判断是否原创，但不得单独决定include或exclude，也不得据此自动定级。
 
-只返回一个JSON对象，格式为 {\"reviews\":[...] }。每个输入result_id必须有且只有一条记录，不得增加陌生ID。每条记录包含：result_id、decision、industry、source_channel、channel_category、grade、reason。decision只能为include或exclude。include必须填写industry、实际source_channel、channel_category和S至D等级；exclude的industry和grade可为null，但reason必须具体。不要输出Markdown。"""
+公司识别：每条记录必须输出companies数组。只填写新闻事件中明确涉及且处于叙事中心的公司或品牌标准名称，最多5个；同一公司不得重复。行业政策、宏观数据或无法确认企业主体时输出空数组。不得通过关键词、标题词典或简称规则猜测企业。
+
+只返回一个JSON对象，格式为 {\"reviews\":[...] }。每个输入result_id必须有且只有一条记录，不得增加陌生ID。每条记录包含：result_id、decision、industry、companies、source_channel、channel_category、grade、reason。decision只能为include或exclude。include必须填写industry、companies、实际source_channel、channel_category和S至D等级；exclude的companies必须为空数组，industry和grade可为null，但reason必须具体。不要输出Markdown。"""
 
 
 def now_iso() -> str:
@@ -98,6 +103,16 @@ def validate_batch(
             raise ValueError(f"invalid grade for {result_id}")
         if not str(row.get("reason") or "").strip():
             raise ValueError(f"missing reason for {result_id}")
+        companies = row.get("companies")
+        if not isinstance(companies, list):
+            raise ValueError(f"missing companies array for {result_id}")
+        companies = list(dict.fromkeys(
+            str(company).strip() for company in companies if str(company).strip()
+        ))
+        if len(companies) > 5:
+            raise ValueError(f"too many companies for {result_id}")
+        if decision == "exclude" and companies:
+            raise ValueError(f"exclude record has companies for {result_id}")
         if decision == "include" and (
             not str(row.get("industry") or "").strip()
             or not str(row.get("source_channel") or "").strip()
@@ -109,6 +124,7 @@ def validate_batch(
             "result_id": result_id,
             "decision": decision,
             "industry": row.get("industry") or None,
+            "companies": companies,
             "source_channel": row.get("source_channel") or None,
             "channel_category": row.get("channel_category") or None,
             "grade": grade or None,
@@ -214,6 +230,8 @@ def load_completed_reviews(
         if not path.is_file():
             continue
         payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict) or payload.get("schema_version") != REVIEW_SCHEMA_VERSION:
+            continue
         rows = payload.get("reviews") if isinstance(payload, dict) else None
         if not isinstance(rows, list):
             continue
@@ -281,6 +299,7 @@ def execute_review(
     reviewer = Reviewer(args, api_key)
     all_failures: list[dict[str, Any]] = []
     checkpoint_meta = {
+        "schema_version": REVIEW_SCHEMA_VERSION,
         "model": args.model,
         "base_url": args.base_url,
         "input_count": len(items),
@@ -335,7 +354,22 @@ def execute_review(
         "checkpoint": str(checkpoint_path),
         "batches": sorted(reviewer.batch_metrics, key=lambda row: row["batch_id"]),
     }
-    return {"reviews": ordered}, audit
+    counts = collections.Counter(
+        company for row in ordered if row["decision"] == "include"
+        for company in row.get("companies", [])
+    )
+    company_statistics = {
+        "included_materials": sum(row["decision"] == "include" for row in ordered),
+        "included_with_company": sum(
+            row["decision"] == "include" and bool(row.get("companies")) for row in ordered
+        ),
+        "companies": [
+            {"company": company, "source_count": count}
+            for company, count in counts.most_common()
+        ],
+    }
+    return {"schema_version": REVIEW_SCHEMA_VERSION, "reviews": ordered,
+            "company_statistics": company_statistics}, audit
 
 
 def main() -> None:
@@ -346,7 +380,7 @@ def main() -> None:
     parser.add_argument("--base-url", default="https://api.deepseek.com")
     parser.add_argument("--model", default="deepseek-v4-flash")
     parser.add_argument("--batch-size", type=int, default=15)
-    parser.add_argument("--concurrency", type=int, default=200)
+    parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--retries", type=int, default=3)
