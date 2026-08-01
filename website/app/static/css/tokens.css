@@ -1,0 +1,43 @@
+/* ============================================================
+   选题编辑台 · 设计令牌
+   气质：财经编辑部的数字化选题会白板 —— 纸、墨、朱砂、黛蓝。
+   禁止：蓝紫渐变、玻璃拟态、UI 框架默认皮肤、SaaS 大阴影卡片。
+   ============================================================ */
+
+:root {
+  /* 纸墨底色 */
+  --paper: #F6F3EC;             /* 宣纸米白，页面背景 */
+  --paper-raised: #FCFAF5;      /* 卡片纸面 */
+  --paper-sunk: #EFEAE0;        /* 下沉区（代码/提示词预览） */
+  --ink: #1F1C18;               /* 墨色，主文字 */
+  --ink-soft: #6B655C;          /* 次级文字 */
+  --ink-faint: #A39C8F;         /* 更弱文字/占位 */
+  --hairline: #D9D2C4;          /* 1px 细分隔线 */
+
+  /* 角色色（全站状态色仅此三色体系） */
+  --cinnabar: #C0392B;          /* 朱砂红：报送、主按钮、强调、高分 */
+  --cinnabar-deep: #A32F23;     /* 朱砂按压态 */
+  --indigo: #2F4A6E;            /* 黛蓝：候选、链接、中分 */
+  --ash: #9A948A;               /* 瓦灰：被 pass、过期 */
+  --terminal: #17140F;          /* 日志终端底色 */
+  --terminal-ink: #EDE3CE;      /* 终端暖白文字 */
+
+  /* 字体 */
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Sarasa Mono SC", "Cascadia Mono", Consolas, monospace;
+  --font-hand: "Zhi Mang Xing", "Long Cang", "Kaiti SC", "KaiTi", cursive;  /* 编辑红笔批注 */
+
+  /* 尺寸 */
+  --wrap: 1080px;
+  --radius: 3px;
+
+  /* 动效 */
+  --ease: 220ms cubic-bezier(.2, .8, .2, 1);
+  --ease-soft: 320ms cubic-bezier(.22, 1, .36, 1);
+}
+
+/* 纸纹：feTurbulence 噪声，约 3% 不透明度，仅页面背景使用 */
+:root {
+  --paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.11 0 0 0 0 0.09 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}任务记录 · 选题编辑台{% endblock %}
+{% block content %}
+<h1 style="font-size:28px;margin:30px 0 6px;">任务记录</h1>
+<p style="color:var(--ink-soft);font-size:13px;margin:0 0 20px;">定时选题、手动触发、整体重做、编辑阶段重做、部分重做与临时任务的全部运行记录；点击任务进入实时运行详情。</p>
+
+<table class="joblist">
+  <thead>
+    <tr>
+      <th>提交时间</th><th>类型</th><th>选题日期</th><th>状态</th><th>耗时</th><th>说明</th><th></th>
+    </tr>
+  </thead>
+  <tbody id="jobs-body"></tbody>
+</table>
+<div class="empty" id="jobs-empty" hidden>暂无任务记录</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer">
+  <button class="drawer-close" id="drawer-close">✕</button>
+  <div id="drawer-body"></div>
+</aside>
+{% endblock %}

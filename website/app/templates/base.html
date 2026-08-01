@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}选题编辑台{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css?v=20260801-5">
+  <script defer src="/static/js/app.js?v=20260801-5"></script>
+</head>
+<body data-page="{{ active }}" data-today="{{ today }}">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/">选题<span>编辑台</span></a>
+      <nav class="nav">
+        <a href="/" class="{{ 'on' if active == 'index' }}">今日看板</a>
+        <a href="/jobs" class="{{ 'on' if active == 'jobs' }}">任务记录</a>
+        <a href="/ledger" class="{{ 'on' if active == 'ledger' }}">台账预览</a>
+        <a href="/rankings" class="{{ 'on' if active == 'rankings' }}">热点排行</a>
+        <a href="/samples" class="{{ 'on' if active == 'samples' }}">通过样本库</a>
+        <a href="/settings" class="{{ 'on' if active == 'settings' }}">设置</a>
+      </nav>
+      <span class="runner-badge" id="runner-badge" hidden>
+        <span class="dot"></span><span id="runner-badge-text">任务运行中</span>
+      </span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer wrap">
+    <span>网易财经选题运营 · 选题编辑台</span>
+    <span id="footer-clock" class="mono"></span>
+  </footer>
+
+  <div class="toast" id="toast"></div>
+</body>
+</html>

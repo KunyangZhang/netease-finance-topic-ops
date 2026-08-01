@@ -1,0 +1,17 @@
+site:
+  host: 127.0.0.1
+  port: 3002
+  timezone: Asia/Shanghai
+repo:
+  path: /opt/netease-finance-topic-ops
+  ledger_db: topic-ledger.sqlite
+  outputs_dir: outputs
+codex:
+  command: codex exec
+  extra_args: []
+  preflight_command: ""
+  timeout_sec: 5400
+  retry_once: true
+schedule:
+  cron: 0 6 * * *
+website_data: ./website-data

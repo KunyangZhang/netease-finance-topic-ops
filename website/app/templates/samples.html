@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}通过样本库 · 选题编辑台{% endblock %}
+{% block content %}
+<script>window.SAMPLE_PAGE = { sampleType: {{ sample_type|tojson }}, today: {{ today|tojson }} };</script>
+
+<section class="sample-head">
+  <div>
+    <h1>通过样本库</h1>
+    <p>选题与提纲分别确认、分别积累、分别进入未来任务。</p>
+  </div>
+  <div class="sample-metrics">
+    <span>启用选题 <b id="sample-count-topic">0</b></span>
+    <span>启用提纲 <b id="sample-count-outline">0</b></span>
+  </div>
+</section>
+
+<div class="workspace-switch segmented" id="sample-workspace-tabs">
+  <button class="on" data-type="topic">选题通过</button>
+  <button data-type="outline">提纲通过</button>
+</div>
+
+<section id="topic-workspace" class="sample-workspace">
+  <div class="workspace-heading">
+    <div><h2>选题通过表</h2><p>内容只读取当天正式选题 Word，不使用前端台账摘要。</p></div>
+    <label class="date-control">报送日期<input id="topic-sample-date" type="date" value="{{ today }}"></label>
+  </div>
+  <div id="topic-daily-table"><div class="empty">正在读取报送题…</div></div>
+  <div class="library-divider"><span>已保存的选题样本</span></div>
+  <div id="topic-saved-table"></div>
+</section>
+
+<section id="outline-workspace" class="sample-workspace" hidden>
+  <div class="workspace-heading">
+    <div><h2>提纲通过表</h2><p>只读取“书写提纲”完整流程生成的新 Word；基础写稿要点不属于提纲样本。</p></div>
+    <label class="date-control">报送日期<input id="outline-sample-date" type="date" value="{{ today }}"></label>
+  </div>
+  <div id="outline-daily-table"><div class="empty">正在读取报送题…</div></div>
+  <div class="library-divider"><span>已保存的提纲样本</span></div>
+  <div id="outline-saved-table"></div>
+</section>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer">
+  <button class="drawer-close" id="drawer-close">✕</button>
+  <div id="drawer-body"></div>
+</aside>
+{% endblock %}

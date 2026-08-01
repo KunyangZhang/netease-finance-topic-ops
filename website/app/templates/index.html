@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block content %}
+<script>window.PAGE = { date: "{{ date }}", issue: {{ issue }} };</script>
+
+<section class="masthead">
+  <div class="mast-left">
+    <h1>选题编辑台</h1>
+    <p class="mast-sub">NETEASE FINANCE · TOPIC DESK</p>
+  </div>
+  <div class="mast-right">
+    <div class="mast-date">{{ date_cn }}</div>
+    <div class="mast-issue">第 {{ issue }} 期 · <em>每日 06:00 自动选题</em></div>
+  </div>
+</section>
+<hr class="rule-double">
+<div class="datenav">
+  <a id="date-prev">‹ 前一天</a>
+  <span class="cur" id="date-cur">{{ date }}</span>
+  <a id="date-next">后一天 ›</a>
+  <a id="date-today">回到今天</a>
+</div>
+
+<section class="metrics" id="metrics">
+  <div class="metric"><div class="k">去重资料</div><div class="v" id="m-raw">–</div></div>
+  <div class="metric"><div class="k">合格资料</div><div class="v" id="m-qualified">–</div></div>
+  <div class="metric"><div class="k">报送题</div><div class="v hot" id="m-submitted">–</div></div>
+  <div class="metric"><div class="k">候选题</div><div class="v" id="m-candidate">–</div></div>
+  <div class="metric"><div class="k">被 pass</div><div class="v" id="m-passed">–</div></div>
+  <div class="metric"><div class="k">待核验</div><div class="v" id="m-unverified">–</div></div>
+</section>
+
+<section class="class-filter" aria-label="稿件分类筛选">
+  <span class="class-filter-label">稿件分类</span>
+  <div class="segmented" id="class-filter">
+    <button class="on" data-class="all">全部</button>
+    <button data-class="information_brief">资讯-小稿件</button>
+    <button data-class="information_feature">资讯-中深度/深度资讯</button>
+    <button data-class="deep_feature">深度稿件</button>
+  </div>
+</section>
+
+<section class="command-sheet" id="command-sheet">
+  <div class="sheet-label">选题指令单</div>
+  <textarea id="cmd-input" rows="3" placeholder="输入补充要求……例如：给××公司直接写一版选题 / 按最终选题书写正式文章提纲"></textarea>
+  <div class="word-upload">
+    <input id="outline-word" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    <button class="btn small" id="btn-pick-word" type="button">上传修改后的 Word</button>
+    <span id="outline-word-name" class="sub">未上传时使用当天最终选题 Word</span>
+    <button class="file-remove" id="btn-remove-word" type="button" title="移除上传文件" hidden>×</button>
+  </div>
+  <div class="sheet-actions">
+    <div class="quick">
+      <button class="btn danger" id="btn-redo-full">整体重做</button>
+      <button class="btn" id="btn-redo-editorial">重做编辑判断与选题 Word</button>
+      <button class="btn" id="btn-redo-partial">部分重做</button>
+      <button class="btn" id="btn-adhoc">临时任务</button>
+      <button class="btn outline-action" id="btn-writing-outline">书写提纲</button>
+      <span class="sub">提纲读取已完成的最终选题 Word，并单独生成文件</span>
+    </div>
+    <button class="btn-stamp" id="btn-send" title="提交指令">发</button>
+  </div>
+
+  <div class="confirm-card" id="confirm-card" hidden>
+    <div class="confirm-head">
+      <span id="confirm-template"></span>
+      <span class="confirm-date mono" id="confirm-date"></span>
+    </div>
+    <div class="confirm-meta">
+      意图：
+      <select id="confirm-type">
+        <option value="redo_full">整体重做</option>
+        <option value="redo_editorial">重做编辑判断与选题 Word</option>
+        <option value="redo_partial">部分重做</option>
+        <option value="adhoc">临时任务</option>
+        <option value="writing_outline">书写提纲</option>
+      </select>
+      <span id="confirm-topics" class="mono"></span>
+    </div>
+    <pre class="confirm-prompt" id="confirm-prompt"></pre>
+    <div class="confirm-actions">
+      <button class="btn solid" id="btn-confirm">确认执行</button>
+      <button class="btn" id="btn-cancel-confirm">取消</button>
+    </div>
+    <div class="stamp" id="stamp">已受理</div>
+  </div>
+</section>
+
+<section class="artifacts" id="artifacts">
+  <span class="art-label">当日产物</span>
+  <a class="btn small" id="dl-word" href="#" data-type="word">下载 Word</a>
+  <a class="btn small" id="dl-excel" href="#" data-type="xlsx">下载 Excel</a>
+  <a class="btn small" id="dl-sqlite" href="#" data-type="sqlite">下载 SQLite 台账</a>
+  <a class="btn small" id="dl-initial-word" hidden>下载闭环前初稿</a>
+  <a class="btn small" id="dl-codex-review" hidden>下载 Codex 复审意见</a>
+  <span class="quality-state" id="quality-state"></span>
+  <span class="art-hint" id="art-hint"></span>
+</section>
+
+<section class="board">
+  <div class="board-section" data-group="submitted">
+    <h2><span class="seal seal-cinnabar">报送</span>报送题<em id="count-submitted"></em></h2>
+    <div id="group-submitted"></div>
+  </div>
+  <div class="board-section" data-group="candidate">
+    <h2><span class="seal seal-indigo">候选</span>候选题<em id="count-candidate"></em></h2>
+    <div id="group-candidate"></div>
+  </div>
+  <div class="board-section" data-group="passed">
+    <h2><span class="seal seal-ash">落选</span>被 pass 的题<em id="count-passed"></em></h2>
+    <div id="group-passed"></div>
+  </div>
+</section>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer">
+  <button class="drawer-close" id="drawer-close">✕</button>
+  <div id="drawer-body"></div>
+</aside>
+
+<div class="modal" id="picker-modal" hidden>
+  <div class="modal-card">
+    <h3>选择要重做的题目</h3>
+    <div class="sub">仅候选题与被 pass 的题可选；报送题如需重做请用「整体重做」。</div>
+    <div id="picker-list"></div>
+    <div class="modal-actions">
+      <button class="btn" id="picker-cancel">取消</button>
+      <button class="btn solid" id="picker-ok">下一步</button>
+    </div>
+  </div>
+</div>
+{% endblock %}

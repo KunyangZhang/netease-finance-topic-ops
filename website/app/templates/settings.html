@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}设置 · 选题编辑台{% endblock %}
+{% block content %}
+<h1 style="font-size:28px;margin:30px 0 20px;">设置</h1>
+
+<div class="settings-grid">
+  <div class="form-card">
+    <h3>站点与调度</h3>
+    <div class="form-row"><label>每日选题 cron</label><input id="cfg-cron" placeholder="0 6 * * *"></div>
+    <div class="form-row"><label>时区</label><input id="cfg-tz" placeholder="Asia/Shanghai"></div>
+    <div class="form-row"><label>监听地址</label><input id="cfg-host"></div>
+    <div class="form-row"><label>端口</label><input id="cfg-port"></div>
+
+    <h3 style="margin-top:26px;">选题仓库</h3>
+    <div class="form-row"><label>仓库根目录</label><input id="cfg-repo-path"></div>
+    <div class="form-row"><label>台账库（相对）</label><input id="cfg-ledger"></div>
+
+    <h3 style="margin-top:26px;">Codex 调用</h3>
+    <div class="form-row"><label>命令</label><input id="cfg-codex-cmd" placeholder="codex exec"></div>
+    <div class="form-row"><label>附加参数</label><input id="cfg-codex-args" placeholder="空格分隔，可留空"></div>
+    <div class="form-row"><label>超时（秒）</label><input id="cfg-timeout" type="number"></div>
+    <div class="form-row"><label>失败自动重试</label>
+      <span><label class="chk"><input type="checkbox" id="cfg-retry"> 定时/手动任务失败重试一次</label></span>
+    </div>
+
+    <div style="margin-top:20px;">
+      <button class="btn solid" id="cfg-save">保存配置</button>
+      <span class="save-note" id="save-note"></span>
+    </div>
+    <p style="font-size:12px;color:var(--ink-faint);margin:14px 0 0;">
+      保存后 cron 立即重排；监听地址/端口与仓库路径需重启进程生效。
+    </p>
+  </div>
+
+  <div class="status-card">
+    <h3>运行状态</h3>
+    <dl class="kv">
+      <dt>当前任务</dt><dd id="st-running">–</dd>
+      <dt>队列长度</dt><dd id="st-queued">–</dd>
+      <dt>定时计划</dt><dd class="mono" id="st-cron">–</dd>
+      <dt>下次运行</dt><dd class="mono" id="st-next">–</dd>
+      <dt>上次定时</dt><dd id="st-last">–</dd>
+    </dl>
+    <div style="margin-top:18px;">
+      <button class="btn danger" id="btn-run-now">立即运行今日选题</button>
+    </div>
+    <p style="font-size:12px;color:var(--ink-faint);margin:12px 0 0;">
+      当天06:00前已有完整日任务实际启动时，06:00定时任务自动跳过并留痕；临时任务和部分重做不计入。
+    </p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,120 @@
+"""发给 Codex 的提示词模板。模板中仅使用 {xxx} 占位符，不得引入其他花括号。"""
+
+T1_DAILY = """使用 $netease-finance-topic-ops 执行 {date} 的每日选题全流程：
+开始编辑判断和写作前，读取选题通过样本学习文件 `{topic_samples}`。只学习已通过样本的判断方式、结构、信息取舍和表达，严禁把样本中的公司事实、数字或结论移植到新选题；文件不存在或没有启用样本时继续执行固定规则。
+只运行固定生产链：界面、澎湃、虎嗅、36氪、金错刀、腾讯新闻确定性全量采集，不调用大语言模型采集且不扩展其他平台；
+然后执行DeepSeek逐条语义审核；对每条include结果逐条生成editorial_material_dispositions，decision只能为promote或drop，必须保存具体reason、story_route、关联topic_id、evaluated_by和evaluated_at，不得只保存高潜候选；再完成A/B/C/D价值分流和高潜候选；候选形成后才可使用Web Search定位一手资料、权威原创报道和交叉验证来源，不得扩展原始新闻池；官方原文优先但不是硬门槛，官网打不开或解析失败只能记录限制，不得自动撤题；再完成网易查重并选择至少2条，不设数量上限；初筛不足2条时继续评估和补证，不得降低事实或信源标准硬凑；
+按价值和证据将A/B类标为资讯中深度或深度稿件，将C类标为资讯小稿，D类不生成正文；
+沿用现有topic-ledger.sqlite，使用topic_ops.py ingest --require-editorial-dispositions入库，生成SQLite、Excel和初始Word到outputs/{date}/；随后严格执行 references/final-quality-loop.md：执行DeepSeek初改，将初始Word、对应信源和assets/editorial-exemplar.txt发给DeepSeek比较并修改；执行Codex范例复审，对照同一范例逐题写入完整意见，特别检查并要求重写逐题contradictions；再执行保留第一轮完整前文的DeepSeek终改，让DeepSeek逐条判断、有则改正、无则标注；DeepSeek第二版直接作为最终稿，不得再调用DeepSeek生成第三版；必须将含contradictions在内的编辑字段合并回完整candidates.json并重新入库、重建SQLite/Excel/Word/网页，禁止只更新Word而保留旧台账字段；最后运行validate_outputs.py完整验证。
+生产任务不得修改Skill、采集器、审核器、生成器或验证器；正式每日报送少于2条时任务失败，不得把0条或1条Word标为成功交付。"""
+
+T2_REDO_FULL = """对 {date} 的选题执行整体重做：
+开始重做前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
+1) 将 topic-ledger.sqlite 中 {date} 所有非 published 题目的状态经 decisions 表留痕（原因"整体重做"，actor=website-redo）后置为 expired；
+2) 使用 $netease-finance-topic-ops 按固定六源采集、DeepSeek审核、价值分流、候选补证、网易查重的唯一流程重新执行；每条DeepSeek include必须保存promote/drop编辑去向和具体理由，并使用topic_ops.py ingest --require-editorial-dispositions入库；Web Search只用于候选后的一手资料、权威原创报道和交叉验证来源定位，不得扩展原始新闻池；官方页面访问失败不得自动撤题；
+3) 最终报送至少2条且不设上限；不足2条时继续评估和补证，不得降低事实或信源标准硬凑；重新生成当天SQLite、Excel和初始Word，严格执行references/final-quality-loop.md的DeepSeek初改、Codex范例复审、保留前文的DeepSeek终改；DeepSeek第二版直接定稿，不得生成第三版，再生成正式Word和匹配网页，并通过validate_outputs.py完整验证。
+用户补充要求：{user_instruction}"""
+
+T3_REDO_EDITORIAL = """使用 $netease-finance-topic-ops 对 {date} 执行“编辑判断与选题Word重做”。这是编辑阶段重做，不是整体重做，必须实际执行文件操作和命令，不能只给计划、说明或总结后退出。
+
+固定边界：
+1) 直接复用 outputs/{date}/raw-materials.json、deepseek-material-reviews.json 和现有审核审计；禁止重新采集固定六源，禁止重新调用DeepSeek逐条语义审核，禁止改写这三类上游产物。若上游文件缺失或结构不完整，任务应失败并指出缺口。
+2) 从Agent编辑判断开始，重新逐条处理全部DeepSeek include材料：完整生成editorial_material_dispositions，再做A/B/C/D价值分流、高潜候选、可信来源补证、网易查重和报送判断。每条include只能promote或drop，必须有针对该材料的具体理由、story_route、关联topic_id、evaluated_by和evaluated_at。
+3) 官方原文优先但不是硬门槛，S/A/B级可信来源均可；官网打不开或解析失败只能记录限制，不得自动撤题。Web Search仅用于候选后的补证和查重，不得扩展原始新闻池。
+4) 必须逐题重新判断candidates.json中的全部高潜候选，不得只重审用户点名题，也不得把状态未变化视为已经复核。重新判断当天哪些题正式报送，至少2条且不设上限；题材相似不能自动淘汰，只有同主体同事件同核心事实且没有新事实才能判duplicate。每个未报送题都必须写入本题专属rejection_reason，明确缺少的价值、事实、证据或增量以及为何连C类快讯也不成立；“未查到历史重复”表示查重通过，“公众号后台未授权”只是限制，二者都不能作为淘汰理由；官网打不开、官方落地页失败、S级原文或S级数量不足也禁止作为淘汰理由。每题必须有一条完整主线；contradictions必须逐题来自具体事实、数字或口径关系，禁止通用占位句、跨题复制，也不要求机械套用“结果、原因、检验”。
+5) 重建完整candidates.json并使用topic_ops.py ingest --require-editorial-dispositions --actor website-redo-editorial重新入库；即使题目仍为rejected，也要让新理由形成rejected到rejected的本轮纠正记录。生成SQLite、Excel和闭环前初始Word。随后严格执行references/final-quality-loop.md：DeepSeek初改、Codex范例复审、保留第一轮完整前文的DeepSeek终改；DeepSeek第二版直接定稿，不得第三次调用DeepSeek。Word有效正文的信息量和数据密度原则上只能比对应范文多、不能明显更少：A/B类对照宜家，C类对照盒马、山姆、膳魔师。标题、类型行、板块标题、提纲、信源和“待核/需说明”占位句不能用来凑量；不得设置固定条数、字符数或字数阈值，也不得机械拆句。由DeepSeek和Codex结合题材复杂度、证据丰富度和范文判断是否明显偏薄，内容不足时基于现有证据补足，证据不足则回到报送判断，禁止注水或虚构。
+6) 将第二版的标题、核心问题、主判断、正文板块、contradictions等全部编辑字段回写完整candidates.json，再次入库并重建SQLite、Excel、正式Word和网页。不得只改Word，也不得让旧contradictions留在台账、Excel或网页。
+7) 最后实际运行validate_outputs.py。只有同时满足以下条件才可结束：candidates.json、SQLite、Excel、正式Word和网页均在本任务中完成更新；正式报送不少于2条；通用或跨题重复contradictions为0；raw-materials.json和deepseek-material-reviews.json保持不变。若验证器唯一失败来自本任务开始前已经存在的固定源incomplete/limited等上游覆盖状态，应将其记录为继承的上游警告，不得补采、改写上游或据此判定编辑阶段重做失败；其他失败必须继续修复或明确失败。严禁把“准备执行”当作完成。
+
+开始前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。用户补充要求：{user_instruction}"""
+
+T4_REDO_PARTIAL = """仅重做 topic-ledger.sqlite 中这些选题：{topic_id_list}。
+开始重做前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
+只使用当天固定六源审计池，围绕各题公司与事件补充可信来源并重新拆解与评分，更新原topics记录（状态、评分、可证实张力、信源）；S/A/B级可直接引用来源均可支撑核心事实，不要求官方落地页必须打开，
+全部变更经 decisions 表留痕（actor=website-redo），不得修改未列出的题目。
+完成后重新判断稿件形态，生成 {date} 的SQLite、Excel和初始Word；严格执行references/final-quality-loop.md的DeepSeek初改、Codex范例复审、保留前文的DeepSeek终改；DeepSeek第二版直接定稿，不得生成第三版，再生成正式Word和匹配网页，并通过validate_outputs.py完整验证。
+用户补充要求：{user_instruction}"""
+
+T5_ADHOC = """使用 $netease-finance-topic-ops 的“临时定向写题”模式完成：{user_instruction}
+开始写题前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
+这是编辑明确下达的写题任务，不是每日全量选题测试：不要运行固定六源采集、DeepSeek审核、全批价值筛选、完整性验证或任何测试；不要因为官方文件早于三日窗口、官网打不开或页面解析失败而拒绝写题。定向核验与题目直接相关的一手资料、权威原创报道和必要背景，事实不够时继续补证。
+用户要求“写一版”“直接写”或同义表达时，必须形成至少1条可用选题，不得生成“0条报送”“本批材料没有达到标准”“本次没有主要信源”等空结果文案。稿件内容仍遵守 references/ 的事实、数据口径、标题、正文结构和信源规范。
+
+交付与入库固定执行：
+1) 先读取 outputs/{date}/delivery/candidates.json；保留其中 run、searches、raw_materials、material_reviews、candidate_audit 和既有 topics，把本次定向题追加或按 topic_id 更新，状态设为 submitted，discovered_date 设为 {date}，并设置 `directed_assignment: true`。不得删除当天原有选题或搜索审计。
+2) 将合并后的完整 candidates.json 写回当天 delivery 目录，并执行 `python scripts/topic_ops.py ingest --directed --actor website-adhoc --db outputs/{date}/delivery/topic-ledger.sqlite --input outputs/{date}/delivery/candidates.json --output outputs/{date}/delivery/processed-topics.json`。
+3) 基于合并后的 processed-topics.json 生成当天 Excel 和初始Word，随后按references/final-quality-loop.md对本次定向题依次执行DeepSeek初改、Codex范例复审、保留第一轮前文的DeepSeek终改：质量目录必须使用 `outputs/{date}/adhoc/{job_id}/editorial-quality/`，两次refine_topics_with_deepseek.py调用都必须传入 `--topic-id <本次topic_id>`，只改本次题；Codex只复审一次，DeepSeek第二版直接定稿，之后不得再次调用DeepSeek。质量改写不属于全量DeepSeek语义审核，不得改变题目状态。闭环完成后将本次第二版含contradictions的写作字段合并回完整candidates.json，重新入库并重建当天SQLite/Excel/Word和网页，使本题立即出现在前端当天“报送题”中；沿用当天现有 SQLite，不得新建空白历史库。
+4) 从本次第二版终稿JSON提取本次题目形成单题JSON，并执行 `python scripts/generate_report.py --directed --input <单题JSON> --output outputs/{date}/adhoc/{job_id}/{date}-finance-topics.docx`。该Word直接从日期行进入题目，不显示“完成状态”“实际结果”或任何空结果文案；本任务Word、当天正式Word和两套质量审计不得相互覆盖。
+5) 最终只简要报告题目已写入当天报送题及 Word 路径，不汇报测试、验证过程或空结果状态。"""
+
+T6_WRITING_OUTLINE = """使用 $netease-finance-topic-ops 为 {date} 已完成的报送选题书写正式文章提纲。
+开始书写前读取提纲通过样本学习文件 `{outline_samples}`，只学习已通过提纲的主线组织、判断标签、数据取舍和语言密度，不复制样本事实。文件不存在或没有启用样本时继续执行固定提纲规则。
+
+这是“选题 Word 完成后的书写提纲”任务，不是重新选题、写新闻成稿、资料摘要、研究报告或调查问题清单。本次选题 Word 输入为 `{source_word}`，即修改后或未修改的最终选题。如果该路径位于任务的 `input/` 目录，它就是编辑上传的人工修改版，必须优先且完整读取，不得再用服务器原版覆盖人工修改；没有上传文件时才读取当天最终选题 Word。结构化JSON和已审计信源只用于核对事实边界、数字口径和来源，不得抹掉人工修改后的标题、主线、取舍或表达。不得重新运行六源采集、DeepSeek语义审核、选题筛选、入库、Excel生成或当天正式Word覆盖。
+
+完整读取并严格执行 `references/writing-outline-prompt.md`，写作水准同时参照 `assets/editorial-exemplar.txt`。用户在AI输入框中的补充要求为：{user_instruction}
+
+质量闭环固定执行且不得改变：
+1) 创建独立目录 `outputs/{date}/outlines/{job_id}/`，保存输入快照和审计文件；完整提取 `{source_word}` 的正文，并读取相关结构化内容和已审计信源进行事实核对。
+2) DeepSeek初改（第一轮DeepSeek）：把完整选题材料、提纲规则、范文和用户补充要求一并发送，要求逐题输出完整提纲初稿；保存完整对话与响应到 `deepseek-first-pass.json`。不得补造事实、数字、同行比较或行业趋势。
+3) Codex范例复审：逐题对照提纲规则、范文和第一轮结果，检查唯一主线、因果递进、判断标签、数字证据、口径边界、去重、标题导语、专家位置及行业升华准入条件；将具体可执行意见保存为 `codex-review.json`。不得跳过复审。
+4) DeepSeek终改（第二轮DeepSeek）：必须保留第一轮完整system/user/assistant前文，把Codex意见作为新的user消息继续同一对话；逐条判断意见是否成立，成立则修改，不成立则标记，输出完整第二版。保存 `deepseek-final-pass.json`。第二版直接定稿，此后不得第三次调用DeepSeek。
+5) 将每个报送选题的第二版按“标题、导语、提纲”生成一个合并Word：`outputs/{date}/outlines/{job_id}/{date}-writing-outlines.docx`。Word只呈现可交编辑审核的正式提纲，不写分析过程、自检结果、模型对话、内部信源等级或虚构的待核数据；不同选题清晰分页。另保存结构化终稿 `final-writing-outlines.json`。
+6) 最后确定性核验：每题均有标题、两段以内导语和递进提纲；每条以4至12字明确判断标签加冒号开头；数字与原选题材料一致；诉请金额、会计损失、金融负债和现金流出未混淆；行业升华只在材料满足准入条件时出现。失败则让任务失败并报告具体缺口，不得用空Word冒充完成。
+
+完成后只简要报告提纲题数、两轮DeepSeek闭环完成状态及提纲Word路径。"""
+
+_TEMPLATE_NAMES = {
+    "scheduled": "T1 · 每日选题（定时）",
+    "manual": "T1 · 每日选题（手动）",
+    "redo_full": "T2 · 整体重做",
+    "redo_editorial": "T3 · 重做编辑判断与选题Word",
+    "redo_partial": "T4 · 部分重做",
+    "adhoc": "T5 · 临时任务",
+    "writing_outline": "T6 · 书写提纲",
+}
+
+VALID_TYPES = set(_TEMPLATE_NAMES)
+
+
+def render(job_type: str, biz_date: str, instruction: str = "",
+           topic_ids=None, ingest: bool = True, job_id: str = "",
+           source_word: str = "", topic_samples: str = "",
+           outline_samples: str = ""):
+    """渲染提示词，返回 (模板名, 提示词文本)。"""
+    if job_type not in VALID_TYPES:
+        raise ValueError(f"未知任务类型: {job_type}")
+    instruction = (instruction or "").strip()
+    if job_type in ("scheduled", "manual"):
+        text = T1_DAILY.format(date=biz_date, topic_samples=topic_samples or "（无启用样本）")
+    elif job_type == "redo_full":
+        text = T2_REDO_FULL.format(date=biz_date, user_instruction=instruction or "（无）", topic_samples=topic_samples or "（无启用样本）")
+    elif job_type == "redo_editorial":
+        text = T3_REDO_EDITORIAL.format(
+            date=biz_date,
+            user_instruction=instruction or "（无）",
+            topic_samples=topic_samples or "（无启用样本）",
+        )
+    elif job_type == "redo_partial":
+        ids = ", ".join(topic_ids or [])
+        if not ids:
+            raise ValueError("部分重做必须提供 topic_id 列表")
+        text = T4_REDO_PARTIAL.format(date=biz_date, topic_id_list=ids,
+                                      user_instruction=instruction or "（无）",
+                                      topic_samples=topic_samples or "（无启用样本）")
+    elif job_type == "adhoc":
+        text = T5_ADHOC.format(
+            date=biz_date,
+            user_instruction=instruction or "（未填写具体指令）",
+            job_id=job_id or "adhoc",
+            topic_samples=topic_samples or "（无启用样本）",
+        )
+    else:
+        text = T6_WRITING_OUTLINE.format(
+            date=biz_date,
+            user_instruction=instruction or "（无额外要求，按固定提纲标准执行）",
+            job_id=job_id or "outline",
+            source_word=source_word or f"outputs/{biz_date}/delivery/{biz_date}-finance-topics.docx",
+            outline_samples=outline_samples or "（无启用样本）",
+        )
+    return _TEMPLATE_NAMES[job_type], text

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}任务运行详情 · 选题编辑台{% endblock %}
+{% block content %}
+<div class="job-detail-head">
+  <div>
+    <a class="back-link" href="/jobs">← 返回任务记录</a>
+    <h1>任务运行详情</h1>
+    <p class="mono">{{ job_id }}</p>
+  </div>
+  <span id="job-detail-status" class="chip queued">载入中</span>
+</div>
+<section id="job-detail-body" data-job-id="{{ job_id }}">
+  <div class="empty">正在读取任务状态和日志…</div>
+</section>
+{% endblock %}

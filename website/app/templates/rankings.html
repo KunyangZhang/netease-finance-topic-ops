@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}热点排行 · 选题编辑台{% endblock %}
+{% block content %}
+<section class="ranking-head">
+  <div>
+    <h1>热点公司排行</h1>
+    <p>仅统计 DeepSeek 判定为 include 的原始资料，公司主体由 DeepSeek 语义识别。</p>
+  </div>
+  <div class="ranking-controls">
+    <div class="segmented" id="ranking-period">
+      <button class="on" data-period="week">本周</button>
+      <button data-period="month">本月</button>
+    </div>
+    <label class="date-control">统计日期<input id="ranking-date" type="date" value="{{ today }}"></label>
+  </div>
+</section>
+
+<div class="ranking-summary" id="ranking-summary">
+  <span>统计区间 <b id="ranking-range">—</b></span>
+  <span>有效日期 <b id="ranking-days">0</b></span>
+  <span>去重 include <b id="ranking-materials">0</b></span>
+  <span>识别到公司 <b id="ranking-identified">0</b></span>
+</div>
+
+<div id="ranking-notice"></div>
+<section id="ranking-list"><div class="empty">正在读取排行榜…</div></section>
+{% endblock %}
