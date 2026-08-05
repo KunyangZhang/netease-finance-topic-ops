@@ -183,7 +183,7 @@ A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定�
 - 不得仅因“以前有报道”“三天内没有新增量”或“只能做C类快讯”淘汰知名消费企业题。已有报道只触发查重，不自动否决；未构成网易实际同题且当前报道本身有明确新闻点时，继续判断并可报送。
 - “历史SQLite及网易公开检索未发现同事实匹配”表示查重通过，不是淘汰理由；“公众号后台未授权”只能记录查重限制，也不是淘汰理由。官网打不开、官方落地页核验失败、S级原文不足或S级数量不足不得作为淘汰理由。题材相似也不是重复；只有同主体、同事件、同核心事实且没有足以覆盖旧题的新事实，才能标为`duplicate`并指明匹配的历史题。
 
-## 9. 生成SQLite、Excel、Word和网页
+## 9. 生成SQLite、Excel和闭环输入
 
 将搜索、审核、候选和来源组装为`$RUN_DIR/delivery/candidates.json`，字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
 
@@ -200,14 +200,9 @@ python scripts/topic_ops.py export \
 python scripts/build_workbook_fallback.py \
   --input "$DELIVERY/ledger-export.json" \
   --output "$DELIVERY/$RUN_DATE-topic-ledger.xlsx"
-python scripts/generate_report.py \
-  --input "$DELIVERY/processed-topics.json" \
-  --output "$DELIVERY/$RUN_DATE-finance-topics.docx"
-python scripts/render_daily_dashboard.py \
-  --processed "$DELIVERY/processed-topics.json" \
-  --output-dir "$RUN_DIR" \
-  --delivery-dir delivery
 ```
+
+本阶段不得生成初始Word。冻结报送题manifest并完成一题一子agent闭环后，主agent才从合并后的最终`processed-topics.json`统一生成一次Word和匹配网页。
 
 所有稿件使用正常正文结构，保证从最新触发、核心问题、关键证据到当前意义形成一条完整主线；结果、原因和检验只是可选的组织视角，不要求每题凑齐或按固定顺序展开。Word不使用脚注、尾注、上标或下标；事实段和写稿要点使用普通段落并以`- `开头；实际使用的信源统一列在文末，不显示内部信源等级。
 

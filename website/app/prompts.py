@@ -135,5 +135,11 @@ def render(job_type: str, biz_date: str, instruction: str = "",
             outline_rules=outline_rules,
         )
     if job_type != "writing_outline":
+        text = text.replace("生成SQLite、Excel和初始Word到outputs/", "生成SQLite、Excel和结构化闭环输入到outputs/")
+        text = text.replace("重新生成当天SQLite、Excel和初始Word", "重新生成当天SQLite、Excel和结构化闭环输入")
+        text = text.replace("生成SQLite、Excel和闭环前初始Word", "生成SQLite、Excel和结构化闭环输入")
+        text = text.replace("的SQLite、Excel和初始Word", "的SQLite、Excel和结构化闭环输入")
+        text = text.replace("生成当天 Excel 和初始Word", "生成当天 Excel 和结构化闭环输入")
+        text = text.replace("将初始Word、对应信源", "将本题结构化内容、对应信源")
         text = text + "\n\n" + PER_TOPIC_WORD_LOOP
     return _TEMPLATE_NAMES[job_type], text
