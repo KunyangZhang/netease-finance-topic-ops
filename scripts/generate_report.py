@@ -14,6 +14,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 FINAL_STATUSES = {"submitted", "approved"}
+TRUSTED_CORE_SOURCE_GRADES = {"S", "A", "B"}
 REQUIRED_LAYERS = {
     "newsflash": {"event_documents"},
     "company_deep_dive": {"event_documents"},
@@ -165,11 +166,14 @@ def validate_topic(topic: dict, *, directed: bool = False, quality_final: bool =
     current_core = [
         source for source in sources.values()
         if (directed or source.get("is_current_trigger"))
-        and str(source.get("grade", "")).upper() == "S"
+        and str(source.get("grade", "")).upper() in TRUSTED_CORE_SOURCE_GRADES
         and source.get("directly_citable", True)
     ]
     if not current_core:
-        requirement = "citable S-grade source" if directed else "current S-grade event document"
+        requirement = (
+            "citable S/A/B-grade core source"
+            if directed else "current citable S/A/B-grade core source"
+        )
         raise ValueError(f"{topic_id} missing {requirement}")
     questions = [str(value).strip() for value in topic.get("research_questions", []) if str(value).strip()]
     if article_class == "information_brief":

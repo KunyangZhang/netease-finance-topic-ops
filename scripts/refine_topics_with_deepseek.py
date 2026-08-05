@@ -40,6 +40,14 @@ def read_docx(path: Path) -> str:
     return "\n".join(p.text.strip() for p in Document(str(path)).paragraphs if p.text.strip())
 
 
+def read_draft(args: argparse.Namespace) -> str:
+    if args.draft_markdown:
+        return Path(args.draft_markdown).read_text(encoding="utf-8")
+    if args.draft_docx:
+        return read_docx(Path(args.draft_docx))
+    raise ValueError("one of --draft-markdown or --draft-docx is required")
+
+
 def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -325,13 +333,13 @@ def run_initial(args: argparse.Namespace) -> None:
     if selected_ids - {str(t.get("topic_id")) for t in topics}:
         raise ValueError("one or more --topic-id values are not publishable topics in the input")
     exemplar = Path(args.exemplar).read_text(encoding="utf-8")
-    word_text = read_docx(Path(args.draft_docx))
+    draft_text = read_draft(args)
     analyses: list[dict[str, Any]] = []
     revised_topics: list[dict[str, Any]] = []
     for topic in topics:
         response, revised, _conversation = request_valid_revision(args, [
             {"role": "system", "content": initial_system()},
-            {"role": "user", "content": topic_context(topic, word_text, exemplar)},
+            {"role": "user", "content": topic_context(topic, draft_text, exemplar)},
         ], topic)
         analyses.append({"topic_id": topic["topic_id"], "response": response, "created_at": now_iso()})
         revised_topics.append(revised)
@@ -355,6 +363,7 @@ def run_final(args: argparse.Namespace) -> None:
     source_by_id = {str(item.get("topic_id")): item for item in source_payload.get("topics", [])}
     final_audit = []
     selected_ids = set(args.topic_id or [])
+    draft_text = read_draft(args)
     for index, topic in enumerate(payload.get("topics", [])):
         if topic.get("status") not in {"submitted", "approved", "published"}:
             continue
@@ -371,7 +380,7 @@ def run_final(args: argparse.Namespace) -> None:
             raise ValueError(f"Codex review missing for {topic['topic_id']}")
         messages = [
             {"role": "system", "content": final_system()},
-            {"role": "user", "content": topic_context(validation_topic, read_docx(Path(args.draft_docx)), exemplar)},
+            {"role": "user", "content": topic_context(validation_topic, draft_text, exemplar)},
             {"role": "assistant", "content": json.dumps(initial_response, ensure_ascii=False)},
             {"role": "user", "content": json.dumps({"codex_review": review, "instruction": "逐条判断这些问题是否存在，存在就改正，不存在标注不存在；保留DeepSeek前文后输出终稿。"}, ensure_ascii=False)},
         ]
@@ -391,7 +400,9 @@ def main() -> None:
     parser.add_argument("--output", required=True)
     parser.add_argument("--audit", required=True)
     parser.add_argument("--exemplar", required=True)
-    parser.add_argument("--draft-docx", required=True)
+    drafts = parser.add_mutually_exclusive_group(required=True)
+    drafts.add_argument("--draft-docx")
+    drafts.add_argument("--draft-markdown")
     parser.add_argument("--first-audit")
     parser.add_argument("--codex-review")
     parser.add_argument("--source-input", help="original audited payload used as the final-stage source catalog")

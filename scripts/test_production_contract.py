@@ -43,6 +43,19 @@ class ProductionContractTests(unittest.TestCase):
         self.assertNotIn("800 至 1300 字", text)
         self.assertNotIn("拆出 2 至 3 个板块", text)
 
+    def test_outline_prompt_embeds_fixed_exemplars_for_both_deepseek_turns(self) -> None:
+        outline = (ROOT / "references" / "writing-outline-prompt.md").read_text(encoding="utf-8")
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        website_prompt = (ROOT / "website" / "app" / "prompts.py").read_text(encoding="utf-8")
+        self.assertIn("张小泉剪刀剪鲜鱼时手柄断裂", outline)
+        self.assertIn("绝味鸭脖上市首亏，两年闭店超5000家", outline)
+        self.assertIn("严禁把范文中的企业事实、数字、时间、因果、评价或结论移植", outline)
+        self.assertIn("第一轮DeepSeek生成提纲初稿时", skill)
+        self.assertIn("第二轮也必须保留两篇范文全文", skill)
+        self.assertIn("实际放入发送给DeepSeek的system/user上下文", website_prompt)
+        self.assertIn("其中包含两篇固定范文全文", website_prompt)
+        self.assertIn("outline_rules=outline_rules", website_prompt)
+
     def test_removed_selection_vetoes_do_not_return(self) -> None:
         gate = (ROOT / "references" / "selection-value-gate.md").read_text(encoding="utf-8")
         guidance = (ROOT / "references" / "topic-selection-guidance.md").read_text(encoding="utf-8")
@@ -91,8 +104,11 @@ class ProductionContractTests(unittest.TestCase):
 
     def test_validation_accepts_trusted_citable_sources_without_an_official_page(self) -> None:
         source = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
+        generator = (ROOT / "scripts" / "generate_report.py").read_text(encoding="utf-8")
         self.assertIn("d.actor='website-adhoc'", source)
         self.assertIn("upper(s.grade) IN ('S','A','B')", source)
+        self.assertIn('TRUSTED_CORE_SOURCE_GRADES = {"S", "A", "B"}', generator)
+        self.assertNotIn('upper() == "S"', generator)
         self.assertNotIn("候选补证后的S级资料不足20条", source)
 
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
@@ -107,6 +123,31 @@ class ProductionContractTests(unittest.TestCase):
         self.assertIn("final_count_warning", validator)
         self.assertNotIn("0至4", skill)
         self.assertNotIn("final_count >", validator)
+
+    def test_partial_source_coverage_is_a_warning_not_a_pipeline_blocker(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        channel_rules = (ROOT / "references" / "channel-priority.md").read_text(encoding="utf-8")
+        validator = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
+        prompt = (ROOT / "website" / "app" / "prompts.py").read_text(encoding="utf-8")
+        self.assertIn("不得阻断DeepSeek", skill)
+        self.assertIn("继续使用现有原始池进入DeepSeek", channel_rules)
+        self.assertNotIn("某一来源失败时停止进入DeepSeek阶段", channel_rules)
+        self.assertIn('warnings.append(f"固定十二源覆盖受限', validator)
+        self.assertNotIn('failures.append(f"固定十二源存在失败', validator)
+        self.assertIn("只记覆盖警告，不得阻断DeepSeek", prompt)
+
+    def test_submission_requires_familiar_consumer_companies_and_keeps_more_eligible_topics(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        gate = (ROOT / "references" / "selection-value-gate.md").read_text(encoding="utf-8")
+        workbook = (ROOT / "scripts" / "build_workbook.mjs").read_text(encoding="utf-8")
+        classification = (ROOT / "references" / "article-classification.md").read_text(encoding="utf-8")
+        self.assertIn("全国性知名企业、大众熟知品牌", skill)
+        self.assertIn("小众或只在专业圈层有认知的企业一律不得进入", skill)
+        self.assertIn("不得把合格结果压缩到少数几条", gate)
+        self.assertIn("优先选择存在可证实同行对比", gate)
+        self.assertIn("以前有报道且三天内无新增事实即淘汰", gate)
+        self.assertNotIn("超过3天且无新增事实", workbook)
+        self.assertNotIn("最近三日有明确新增事件", classification)
 
     def test_validation_rejects_generic_or_cross_topic_contradictions(self) -> None:
         rows = [

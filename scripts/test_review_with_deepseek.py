@@ -68,6 +68,13 @@ class ReviewRecoveryTests(unittest.TestCase):
     def test_default_concurrency_is_fully_opened_to_1000(self) -> None:
         self.assertEqual(review.DEFAULT_CONCURRENCY, 1000)
 
+    def test_system_prompt_uses_a_broad_consumer_material_gate(self) -> None:
+        self.assertIn("进行宽口径语义判断", review.SYSTEM_PROMPT)
+        self.assertIn("就优先include", review.SYSTEM_PROMPT)
+        self.assertIn("已有历史报道", review.SYSTEM_PROMPT)
+        self.assertIn("企业知名度待编辑判断", review.SYSTEM_PROMPT)
+        self.assertIn("纯工业制造、企业服务", review.SYSTEM_PROMPT)
+
     def test_source_metadata_is_sent_to_reviewer(self) -> None:
         material = item("a")
         material.update({

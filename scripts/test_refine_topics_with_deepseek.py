@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import copy
+import argparse
+import tempfile
 import unittest
+from pathlib import Path
 
 import refine_topics_with_deepseek as quality
 
@@ -47,6 +50,13 @@ def topic() -> dict:
 
 
 class QualityValidationTests(unittest.TestCase):
+    def test_reads_markdown_draft_without_word(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            draft = Path(tmp) / "draft.md"
+            draft.write_text("# 单题草稿\n\n结构化正文", encoding="utf-8")
+            args = argparse.Namespace(draft_markdown=str(draft), draft_docx=None)
+            self.assertEqual(quality.read_draft(args), "# 单题草稿\n\n结构化正文")
+
     def test_quality_prompts_require_a_complete_non_mechanical_storyline(self) -> None:
         initial = quality.initial_system()
         final = quality.final_system()

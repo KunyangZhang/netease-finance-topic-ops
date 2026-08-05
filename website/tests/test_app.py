@@ -199,6 +199,7 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertIn("同花顺财经", prompt)
         self.assertIn("新浪财经", prompt)
         self.assertIn("DeepSeek逐条语义审核", prompt)
+        self.assertIn("只记覆盖警告，不得阻断DeepSeek", prompt)
         self.assertIn("Web Search定位一手资料、权威原创报道和交叉验证来源", prompt)
         self.assertIn("官方原文优先但不是硬门槛", prompt)
         self.assertIn("不得自动撤题", prompt)
@@ -207,6 +208,10 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertIn("外国企业必须以中国区业务事实和影响为主线", prompt)
         self.assertIn("重写逐题contradictions", prompt)
         self.assertIn("重新入库、重建SQLite/Excel/Word/网页", prompt)
+        self.assertIn("全国性知名企业、大众熟知品牌", prompt)
+        self.assertIn("小众或公众认知很弱的企业一律不得进入报送题", prompt)
+        self.assertIn("不得压缩到少数几条", prompt)
+        self.assertIn("三天内没有新增量不得单独淘汰", prompt)
         self.assertNotIn("0至4条", prompt)
 
     def test_all_word_jobs_require_the_fixed_two_pass_quality_loop(self) -> None:
@@ -228,6 +233,11 @@ class TopicOpsAppTests(unittest.TestCase):
             self.assertIn("DeepSeek初改", prompt)
             self.assertIn("Codex范例复审", prompt)
             self.assertIn("DeepSeek终改", prompt)
+            if job_type != "writing_outline":
+                self.assertIn("一题一子agent", prompt)
+                self.assertIn("Codex复审也必须由该题子agent完成", prompt)
+                self.assertIn("主agent接管本题做一次最终重试", prompt)
+                self.assertIn("全部合并后只统一生成一次最终Word", prompt)
         adhoc_prompt = self.client.post(
             "/api/preview",
             json={"job_type": "adhoc", "biz_date": "2026-07-31", "instruction": "直接写一版"},
@@ -270,6 +280,12 @@ class TopicOpsAppTests(unittest.TestCase):
         self.assertIn("保留第一轮完整system/user/assistant前文", prompt)
         self.assertIn("第二版直接定稿", prompt)
         self.assertIn("2026-07-31-writing-outlines.docx", prompt)
+        self.assertIn("张小泉、绝味鸭脖两篇固定范文全文", prompt)
+        self.assertIn("实际放入发送给DeepSeek的system/user上下文", prompt)
+        self.assertIn("禁止迁移任何事实、数字或结论", prompt)
+        self.assertIn("张小泉剪刀剪鲜鱼时手柄断裂", prompt)
+        self.assertIn("绝味鸭脖上市首亏，两年闭店超5000家", prompt)
+        self.assertIn("<writing-outline-rules>", prompt)
 
         missing = self.client.post(
             "/api/preview",

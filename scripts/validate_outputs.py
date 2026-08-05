@@ -225,8 +225,9 @@ def validate_db(path: Path) -> dict:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
     if missing_sources:
         failures.append(f"固定十二源未全部执行：{', '.join(missing_sources)}")
+    warnings = []
     if incomplete_sources:
-        failures.append(f"固定十二源存在失败：{', '.join(sorted(set(incomplete_sources)))}")
+        warnings.append(f"固定十二源覆盖受限：{', '.join(sorted(set(incomplete_sources)))}")
     return {
         "topics": topic_count,
         "sources": source_count,
@@ -242,6 +243,7 @@ def validate_db(path: Path) -> dict:
         "final_without_citable": final_without_citable,
         "coverage_violations": coverage_violations,
         "contradiction_violations": contradiction_violations,
+        "warnings": warnings,
         "complete": not failures,
         "failures": failures,
     }
@@ -266,7 +268,7 @@ def validate_xlsx(path: Path) -> dict:
     return {"complete": True, "sheets": sorted(sheets), "formula_errors": 0}
 
 
-def validate_docx(path: Path) -> dict:
+def validate_docx(path: Path, expected_topics: int | None = None) -> dict:
     if not path.is_file() or path.stat().st_size == 0:
         raise ValueError("DOCX was not generated")
     with zipfile.ZipFile(path) as archive:
@@ -296,10 +298,17 @@ def validate_docx(path: Path) -> dict:
         if "完成状态：" not in document_text or "实际结果：" not in document_text:
             raise ValueError("DOCX does not report completion status and actual result")
         topic_match = re.search(r"形成(\d+)条报送选题", document_text)
+        if topic_match is None:
+            raise ValueError("DOCX does not report a numeric topic count")
+        reported_topics = int(topic_match.group(1))
         classified_count = sum(paragraph.startswith("稿件类型：") for paragraph in paragraphs)
-        if topic_match and classified_count != int(topic_match.group(1)):
+        if classified_count != reported_topics:
             raise ValueError(
-                f"DOCX article classifications do not match topic count: {classified_count}/{topic_match.group(1)}"
+                f"DOCX article classifications do not match topic count: {classified_count}/{reported_topics}"
+            )
+        if expected_topics is not None and reported_topics != expected_topics:
+            raise ValueError(
+                f"DOCX topic count does not match SQLite final topics: {reported_topics}/{expected_topics}"
             )
         fact_count = 0
         native_bullets = 0
@@ -340,6 +349,7 @@ def validate_docx(path: Path) -> dict:
         "sources_section": True,
         "fact_paragraphs": fact_count,
         "classified_topics": classified_count,
+        "reported_topics": reported_topics,
     }
 
 
@@ -369,10 +379,11 @@ def main() -> None:
     parser.add_argument("--web-dir", required=True)
     args = parser.parse_args()
     db, xlsx, docx = Path(args.db), Path(args.xlsx), Path(args.docx)
+    sqlite_result = validate_db(db)
     result = {
-        "sqlite": validate_db(db),
+        "sqlite": sqlite_result,
         "xlsx": validate_xlsx(xlsx),
-        "docx": validate_docx(docx),
+        "docx": validate_docx(docx, expected_topics=sqlite_result["final"]),
         "web": validate_web(Path(args.web_dir), docx, xlsx, db),
     }
     result["failures"] = list(result["sqlite"].get("failures", []))

@@ -149,6 +149,24 @@ class GenerateReportTests(unittest.TestCase):
         item["sections"][1]["points"][0]["source_ids"].append("relevant-annual")
         generate_report.validate_topic(item)
 
+    def test_accepts_current_citable_a_or_b_grade_core_source(self) -> None:
+        for grade in ("A", "B"):
+            with self.subTest(grade=grade):
+                item = topic(1)
+                item["sources"][0]["grade"] = grade
+                generate_report.validate_topic(item)
+
+    def test_rejects_untrusted_or_non_citable_current_core_source(self) -> None:
+        for grade, directly_citable in (("C", True), ("A", False)):
+            with self.subTest(grade=grade, directly_citable=directly_citable):
+                item = topic(1)
+                item["sources"][0].update({
+                    "grade": grade,
+                    "directly_citable": directly_citable,
+                })
+                with self.assertRaisesRegex(ValueError, "current citable S/A/B-grade core source"):
+                    generate_report.validate_topic(item)
+
     def test_section_count_follows_mainline_instead_of_article_class_quota(self) -> None:
         for article_class, label, cycle in (
             ("information_feature", "资讯-中深度/深度资讯", "1-2天"),
@@ -268,6 +286,21 @@ class GenerateReportTests(unittest.TestCase):
                     if item.attrib.get(f"{{{W}}}type") == "page"
                 ]
                 self.assertEqual(len(page_breaks), 3)
+
+    def test_docx_validation_rejects_count_mismatch_with_sqlite(self) -> None:
+        payload = {
+            "run": {"search_date": "2026-07-29"},
+            "search_gate": {"failures": []},
+            "topics": [],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "input.json"
+            output_path = root / "topics.docx"
+            input_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            generate_report.build(argparse.Namespace(input=str(input_path), output=str(output_path)))
+            with self.assertRaisesRegex(ValueError, "does not match SQLite final topics: 0/1"):
+                validate_docx(output_path, expected_topics=1)
 
 
 if __name__ == "__main__":
