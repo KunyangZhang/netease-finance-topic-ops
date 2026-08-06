@@ -31,8 +31,9 @@ class ProductionContractTests(unittest.TestCase):
     def test_skill_declares_one_fixed_pipeline(self) -> None:
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("固定十二源采集", text)
-        self.assertIn("DeepSeek语义审核", text)
-        self.assertIn("DeepSeek主体/事件/报告期归组", text)
+        self.assertIn("DeepSeek逐条语义审核", text)
+        self.assertIn("DeepSeek一次性逐条审核并输出主体/事件/报告期", text)
+        self.assertIn("Python确定性归组", text)
         self.assertIn("agent内部复核全部promote组", text)
         self.assertIn("并行一题一子agent质量闭环", text)
         self.assertIn("references/final-quality-loop.md", text)
@@ -49,6 +50,8 @@ class ProductionContractTests(unittest.TestCase):
         ):
             self.assertIn(name, script)
         self.assertIn("Agent后续只复核promote", script)
+        self.assertIn("build_grouping_from_semantic_reviews", script)
+        self.assertIn("DEFAULT_CONCURRENCY = 10", script)
         self.assertIn("confidence != \"high\"", script)
         self.assertIn('{"submitted", "approved"}', assembler)
         self.assertIn('"Agent editorial confirmation"', assembler)

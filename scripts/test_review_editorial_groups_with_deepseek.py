@@ -61,8 +61,39 @@ def args_for(**overrides) -> argparse.Namespace:
 
 
 class EditorialGroupTests(unittest.TestCase):
-    def test_default_concurrency_matches_semantic_review(self) -> None:
-        self.assertEqual(editorial.DEFAULT_CONCURRENCY, 1000)
+    def test_group_triage_uses_conservative_default_concurrency(self) -> None:
+        self.assertEqual(editorial.DEFAULT_CONCURRENCY, 10)
+
+    def test_grouping_uses_fields_from_first_semantic_review(self) -> None:
+        items = [{
+            "result_id": "a", "raw": {},
+            "review": {
+                "subject": "海尔智家", "event_type": "earnings",
+                "event_key": "2026年上半年业绩", "report_period": "2026H1",
+            },
+        }]
+        row = editorial.build_grouping_from_semantic_reviews(items)[0]
+        group_id = row.pop("candidate_group_id")
+        self.assertEqual(row, {
+            "result_id": "a", "subject": "海尔智家", "event_type": "earnings",
+            "event_key": "2026年上半年业绩", "report_period": "2026H1",
+            "reason": "由第一次DeepSeek语义审核同步输出，Python确定性归组",
+        })
+        self.assertTrue(group_id.startswith("editorial-group-"))
+
+    def test_similar_event_wording_merges_only_with_same_subject_type_and_period(self) -> None:
+        def item(result_id: str, event_key: str, period: str = "unspecified") -> dict:
+            return {"result_id": result_id, "raw": {}, "review": {
+                "subject": "麦当劳", "event_type": "consumer_rights",
+                "event_key": event_key, "report_period": period,
+            }}
+        rows = editorial.build_grouping_from_semantic_reviews([
+            item("a", "麦当劳餐盘回收服务责任归属"),
+            item("b", "麦当劳餐盘回收责任讨论"),
+            item("c", "麦当劳餐盘回收责任讨论", "2026-08"),
+        ])
+        self.assertEqual(rows[0]["candidate_group_id"], rows[1]["candidate_group_id"])
+        self.assertNotEqual(rows[0]["candidate_group_id"], rows[2]["candidate_group_id"])
 
     def test_group_id_uses_subject_event_and_period(self) -> None:
         first = {
@@ -129,6 +160,19 @@ class EditorialGroupTests(unittest.TestCase):
         self.assertEqual(requested_sizes, [2, 1, 1])
         self.assertEqual(client.request_counts["grouping"], 3)
         self.assertEqual(len(client.failure_history), 1)
+
+    def test_phase_does_not_split_transport_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            editorial.requests, "post", side_effect=TimeoutError("write operation timed out")
+        ):
+            client = editorial.ApiClient(args_for(), "secret")
+            with self.assertRaises(editorial.BatchTransportError):
+                editorial.run_phase(
+                    phase="editorial_triage", items=[group("a"), group("b")], batch_size=2,
+                    client=client, system_prompt="rules", validator=editorial.validate_decisions,
+                    checkpoint=Path(directory) / "checkpoint.json", id_field="candidate_group_id",
+                )
+        self.assertEqual(client.request_counts["editorial_triage"], 1)
 
     def test_editorial_prompt_embeds_the_original_agent_rules(self) -> None:
         root = Path(__file__).resolve().parent.parent

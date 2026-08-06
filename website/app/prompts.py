@@ -6,6 +6,8 @@ from . import config
 
 PER_TOPIC_WORD_LOOP = """Word质量闭环必须采用“全部题并行、一题一子agent”模式：先冻结全部submitted/approved报送题的manifest；manifest有N题就一次性并行提交N个独立子agent，一题一agent，不得逐题串行等待。每个子agent只处理自己的topic_id和独立目录，独立完成本题最终判断、结构化JSON或Markdown写作、DeepSeek初改、Codex范例复审、保留第一轮完整对话的DeepSeek终改；Codex复审也必须由该题子agent完成，主agent通常不得代写或代审。并发槽不足时只能由运行环境调度已经全部提交的任务。子agent失败时先在本题原独立上下文重试一次，仍失败则允许主agent接管本题做一次最终重试，两级重试均失败才判整批失败。主agent负责并发分发、核对manifest题数=子agent数=独立终稿数、确定性合并和交付生成；闭环前不生成初始Word，各题先产出结构化JSON或Markdown，全部合并后只统一生成一次最终Word，并据同一合并结果生成SQLite、Excel和网页。"""
 
+PIPELINE_V2_OVERRIDE = """归组与重试强制新规则：第一次DeepSeek逐条语义审核必须同时输出subject、event_type、event_key和report_period；随后由Python确定性归组，不得为归组再次逐条调用DeepSeek。DeepSeek只对候选资料组执行原Agent规则的A/B/C/D及promote/drop判断，组级并发使用10；连接、超时、限流或余额类故障不得递归拆批，必须保留检查点并按原批恢复。任何旧段落中的“DeepSeek再次标准化归组”或“--no-resume”均作废。"""
+
 T1_DAILY = """使用 $netease-finance-topic-ops 执行 {date} 的每日选题全流程：
 强制交付边界：Agent须在内部完整复核全部DeepSeek promote组，但DeepSeek预分流及Agent淘汰、重复、未报送结论只留运行审计，不得创建rejected/duplicate topic，不得写入agent-topics.json、candidates.json、SQLite或前端。只有Agent最终确认submitted/approved的报送题才创建完整topic结构、保存candidate_group_ids并进入交付。此边界优先于下文任何旧的候选留痕表述；入库不得使用--require-editorial-dispositions，只使用--require-grouped-editorial-dispositions。
 开始编辑判断和写作前，读取选题通过样本学习文件 `{topic_samples}`。只学习已通过样本的判断方式、结构、信息取舍和表达，严禁把样本中的公司事实、数字或结论移植到新选题；文件不存在或没有启用样本时继续执行固定规则。
@@ -138,6 +140,7 @@ def render(job_type: str, biz_date: str, instruction: str = "",
             outline_rules=outline_rules,
         )
     if job_type != "writing_outline":
+        text = PIPELINE_V2_OVERRIDE + "\n\n" + text
         text = text.replace("生成SQLite、Excel和初始Word到outputs/", "生成SQLite、Excel和结构化闭环输入到outputs/")
         text = text.replace("重新生成当天SQLite、Excel和初始Word", "重新生成当天SQLite、Excel和结构化闭环输入")
         text = text.replace("生成SQLite、Excel和闭环前初始Word", "生成SQLite、Excel和结构化闭环输入")

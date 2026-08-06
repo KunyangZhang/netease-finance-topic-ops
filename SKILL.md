@@ -1,13 +1,13 @@
 ---
 name: netease-finance-topic-ops
-description: 运行网易财经消费行业每日选题固定生产链：无模型并发采集十二个指定财经新闻来源，使用 DeepSeek 逐条语义审核、归并候选资料组并并发完成价值预分流，再由 agent 只复核 promote 候选、补证、查重和完成至少2题决策，生成 SQLite、Excel、Word 和网页，并以 DeepSeek初改、Codex范例复审、DeepSeek第二版直接定稿完成写作质量闭环。用于今日选题、财经选题、快讯/深度选题、选题台账、Word报送、范例对比改稿、网页交付、历史查重或部署该流程。
+description: 运行网易财经消费行业每日选题固定生产链：无模型并发采集十二个指定财经新闻来源，使用 DeepSeek 一次性逐条语义审核并输出归组字段，再由 Python 确定性归组、DeepSeek 并发完成价值预分流，agent 只复核 promote 候选、补证、查重和完成至少2题决策，生成 SQLite、Excel、Word 和网页，并以 DeepSeek初改、Codex范例复审、DeepSeek第二版直接定稿完成写作质量闭环。用于今日选题、财经选题、快讯/深度选题、选题台账、Word报送、范例对比改稿、网页交付、历史查重或部署该流程。
 ---
 
 # 网易财经选题运营
 
 每日选题生产任务只运行这一条生产链，不扩源、不跳步、不在生产任务中修改脚本：
 
-`固定十二源采集 -> DeepSeek语义审核 -> DeepSeek主体/事件/报告期归组 -> DeepSeek组级A/B/C/D预分流 -> agent内部复核全部promote组 -> 只为最终报送题建结构 -> 定向补证与网易查重 -> 并行一题一子agent质量闭环 -> SQLite/Excel/Word/网页一次生成 -> 完整性验证`
+`固定十二源采集 -> DeepSeek一次性逐条审核并输出主体/事件/报告期 -> Python确定性归组 -> DeepSeek组级A/B/C/D预分流 -> agent内部复核全部promote组 -> 只为最终报送题建结构 -> 定向补证与网易查重 -> 并行一题一子agent质量闭环 -> SQLite/Excel/Word/网页一次生成 -> 完整性验证`
 
 ## 任务模式边界
 
@@ -24,7 +24,7 @@ description: 运行网易财经消费行业每日选题固定生产链：无模�
 - 把采集、审核、编辑判断和文件生成分开。确定性阶段只运行固定脚本。
 - 原始池只包含界面新闻、澎湃新闻、虎嗅、36氪、腾讯新闻、同花顺财经、新京报财经、第一财经、每日经济新闻、凤凰财经、央视财经和新浪财经。不得加入IT之家或其他平台，不使用Web Search扩充原始池。Web Search只在高潜候选形成后用于定位一手资料、权威原创报道和必要的交叉验证来源。
 - 采集阶段不调用大语言模型，不按关键词、行业或标题删除新闻；只做时间过滤、字段规范化和URL去重。
-- DeepSeek先做逐条宽口径语义审核，再按主体、事件和报告期归并`include`资料组，并使用与原agent相同的价值门槛并发生成组级`promote/drop`预分流；DeepSeek不做最终报送和写作。agent不得预筛或改写逐条`include/exclude`结论。
+- DeepSeek逐条宽口径语义审核时同步输出归组字段，Python按主体、事件和报告期归并`include`资料组；DeepSeek再使用与原agent相同的价值门槛并发生成组级`promote/drop`预分流，不做最终报送和写作。agent不得预筛或改写逐条`include/exclude`结论。
 - `drop`只允许明确、高置信硬门槛；任何不确定、材料可能互补或C类可能成立的组一律`promote`。agent只在内部复核`promote`候选组，不逐条复核`drop`；DeepSeek预分流和Agent未报送结论都不进入前端或交付结构。
 - Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一次性并行启动一题一子agent：有几条报送题就同时提交几个独立子agent，不得逐题串行等待。每个子agent只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责并发分发、完整性检查、结构化合并和确定性文件生成。
 - 生产运行不得创建或修改采集器、审核器、入库器、生成器、验证器和Skill规则。发现代码问题时终止生产任务，另开维护任务。
@@ -89,7 +89,7 @@ sh scripts/run_deepseek_review.sh \
   --retries 3
 ```
 
-语义审核固定开放最多1000个并发批次，不得按常规数据量主动调低；实际并发数由待审批次数决定，不足1000批时一次性提交全部批次。
+语义审核最多开放1000个并发批次；出现限流或连接写超时时按原批次重试并从检查点恢复，只有模型返回结构校验失败时才允许拆分批次。
 
 DeepSeek直接阅读标题、摘要、作者、来源和页面信息。每条资料唯一输出：
 
@@ -99,6 +99,7 @@ DeepSeek直接阅读标题、摘要、作者、来源和页面信息。每条资
 - 渠道类型
 - S/A/B/C/D信源等级
 - 明确涉及且处于叙事中心的公司或品牌标准名称数组（无明确主体时为空）
+- `subject`、`event_type`、`event_key`和`report_period`归组字段（无法确定报告期时为`unspecified`）
 - 具体判断理由
 
 DeepSeek审核是宽口径材料筛选，不是最终报送裁决。只要资料明确涉及消费领域企业或品牌，且存在可核验的经营动作、数字变化、消费者影响、同行对比或事实反差，就优先`include`；不得因为事件不够重大、分析深度暂时不足、企业知名度待编辑判断或已有历史报道而过早`exclude`。知名度、小众企业淘汰和最终数量由agent在编辑阶段判断。
@@ -122,12 +123,12 @@ sh scripts/run_deepseek_editorial_groups.sh \
   --topic-samples "${TOPIC_SAMPLES:-}" \
   --grouping-batch-size 15 \
   --decision-batch-size 6 \
-  --concurrency 1000 \
+  --concurrency 10 \
   --timeout 180 \
   --retries 3
 ```
 
-第一阶段由DeepSeek为每条`include`标准化`subject`、`event_type`、`event_key`和`report_period`，脚本据此生成稳定`candidate_group_id`，把同主体、同事件、同报告期的跨来源资料归为一组。第二阶段将`selection-value-gate.md`、`article-classification.md`、`editorial-rules.md`、`topic-selection-guidance.md`、`source-reliability.md`和`editorial-working-prompt.md`原文实际放入DeepSeek组级判断上下文；不得另写一套替代规则。启用的选题通过样本只学习判断方式，不复制事实。
+第一次逐条审核同时输出`subject`、`event_type`、`event_key`和`report_period`；Python据此生成稳定`candidate_group_id`，把同主体、同事件、同报告期的跨来源资料归为一组。此阶段不再发起第二次逐条DeepSeek请求。随后将原Agent规则文件原文实际放入DeepSeek组级判断上下文；组级连接超时只重试原批次并从检查点继续，禁止用`--no-resume`反复重做已成功批次。
 
 每个组综合全部资料执行原价值门槛和A/B/C/D分流：
 

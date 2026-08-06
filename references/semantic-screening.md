@@ -2,7 +2,7 @@
 
 ## DeepSeek职责
 
-使用`scripts/review_with_deepseek.py`调用配置好的DeepSeek Flash，默认每批15条、最多1000路并发。不得按常规数据量主动调低并发；不足1000批时一次性提交全部批次，超过1000批时保持1000批并行。若服务返回限流或瞬时错误，由脚本按批重试并自动缩小失败批次。DeepSeek未配置或持续失败时停止生产流程，不得改用关键词、规则或临时agent替代正式语义审核。每批输入只包含该批原始资料和本文件，不提供关键词命中结果、主agent预判、其他批次结论或目标纳入比例。
+使用`scripts/review_with_deepseek.py`调用配置好的DeepSeek Flash，默认每批15条、语义阶段最多1000路并发。若服务返回限流或瞬时错误，由脚本按原批次重试并从检查点恢复；只有模型返回结构校验失败时才允许拆分批次。DeepSeek未配置或持续失败时停止生产流程，不得改用关键词、规则或临时agent替代正式语义审核。每批输入只包含该批原始资料和本文件，不提供关键词命中结果、主agent预判、其他批次结论或目标纳入比例。
 
 对每条原始资料阅读全文可用信息，结合标题、摘要、正文片段、作者和实际落地页作语义判断。关键词命中或未命中都不能直接决定结果。
 
@@ -22,6 +22,10 @@
   "decision": "include",
   "industry": "食品",
   "companies": ["企业标准名称"],
+  "subject": "企业标准名称",
+  "event_type": "earnings",
+  "event_key": "2026年上半年业绩",
+  "report_period": "2026H1",
   "source_channel": "界面新闻",
   "channel_category": "authoritative_media",
   "grade": "A",

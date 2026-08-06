@@ -40,6 +40,10 @@ def included(result_id: str) -> dict:
         "source_channel": "测试来源",
         "channel_category": "authoritative_media",
         "grade": "A",
+        "subject": "测试公司",
+        "event_type": "earnings",
+        "event_key": "2026年上半年业绩",
+        "report_period": "2026H1",
         "reason": "资料讨论零售企业经营事件",
     }
 

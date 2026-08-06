@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import difflib
 import hashlib
 import json
 import os
@@ -23,7 +24,7 @@ import requests
 
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
-DEFAULT_CONCURRENCY = 1000
+DEFAULT_CONCURRENCY = 10
 SCHEMA_VERSION = 1
 EVENT_TYPES = {
     "earnings", "sales", "product_launch", "price_change", "channel_change",
@@ -108,6 +109,9 @@ def normalize_key(value: Any) -> str:
 
 
 def candidate_group_id(row: dict[str, Any]) -> str:
+    explicit = str(row.get("candidate_group_id") or "").strip()
+    if explicit:
+        return explicit
     identity = "|".join(normalize_key(row.get(key)) for key in (
         "subject", "event_type", "event_key", "report_period"
     ))
@@ -202,6 +206,18 @@ def validate_decisions(batch: list[dict[str, Any]], content: str) -> list[dict[s
     return normalized
 
 
+class BatchValidationError(RuntimeError):
+    """The model response cannot satisfy the batch contract; splitting may help."""
+
+
+class BatchTransportError(RuntimeError):
+    """The request failed at the network/provider layer; never split the payload."""
+
+
+class NonRetryableApiError(BatchTransportError):
+    """The provider rejected the request permanently (for example HTTP 402)."""
+
+
 class ApiClient:
     def __init__(self, args: argparse.Namespace, api_key: str) -> None:
         self.args = args
@@ -229,6 +245,7 @@ class ApiClient:
         }
         started = time.perf_counter()
         errors = []
+        last_error: Exception | None = None
         for attempt in range(self.args.retries + 1):
             try:
                 with self.lock:
@@ -245,9 +262,16 @@ class ApiClient:
                     timeout=(15, self.args.timeout),
                 )
                 if response.status_code >= 400:
-                    raise RuntimeError(f"HTTP {response.status_code}: {response.text[:300]}")
+                    status = response.status_code
+                    message = f"HTTP {status}: {response.text[:300]}"
+                    if status in {408, 409, 425, 429} or status >= 500:
+                        raise BatchTransportError(message)
+                    raise NonRetryableApiError(message)
                 result = response.json()
-                rows = validator(payload, str(result["choices"][0]["message"]["content"]))
+                try:
+                    rows = validator(payload, str(result["choices"][0]["message"]["content"]))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                    raise BatchValidationError(str(exc)) from exc
                 usage = result.get("usage") or {}
                 metric = {
                     "phase": phase, "batch_id": batch_id, "items": len(payload),
@@ -259,7 +283,16 @@ class ApiClient:
                 with self.lock:
                     self.metrics.append(metric)
                 return rows
+            except NonRetryableApiError:
+                raise
+            except BatchValidationError as exc:
+                last_error = exc
+                errors.append(str(exc)[:500])
+                if attempt >= self.args.retries:
+                    break
+                time.sleep(min(20.0, 1.5 ** attempt + random.random()))
             except Exception as exc:
+                last_error = exc
                 errors.append(str(exc)[:500])
                 if attempt >= self.args.retries:
                     break
@@ -272,7 +305,8 @@ class ApiClient:
                 "attempts": self.args.retries + 1,
                 "last_error": errors[-1] if errors else "unknown error",
             })
-        raise RuntimeError(
+        error_type = BatchValidationError if isinstance(last_error, BatchValidationError) else BatchTransportError
+        raise error_type(
             f"{phase} batch {batch_id} failed after {self.args.retries + 1} attempts: "
             f"{errors[-1] if errors else 'unknown error'}"
         )
@@ -304,7 +338,7 @@ def run_phase(
     def execute_with_split(batch_id: int, batch: list[dict[str, Any]]) -> list[dict[str, Any]]:
         try:
             return client.request(phase, batch_id, system_prompt, batch, validator)
-        except RuntimeError:
+        except BatchValidationError:
             if len(batch) == 1:
                 raise
             midpoint = len(batch) // 2
@@ -376,6 +410,52 @@ def build_groups(items: list[dict[str, Any]], grouping: list[dict[str, Any]]) ->
     if oversized:
         raise ValueError(f"candidate group exceeds 50 materials: {oversized[0]['candidate_group_id']}")
     return groups
+
+
+def build_grouping_from_semantic_reviews(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Use fields emitted by the first semantic pass; no second per-material API call."""
+    rows = []
+    for item in items:
+        review = item["review"]
+        subject = str(review.get("subject") or "").strip()
+        event_type = str(review.get("event_type") or "").strip()
+        event_key = str(review.get("event_key") or "").strip()
+        report_period = str(review.get("report_period") or "").strip() or "unspecified"
+        if event_type not in EVENT_TYPES or not event_key:
+            raise ValueError(f"semantic review lacks grouping fields: {item['result_id']}")
+        rows.append({
+            "result_id": item["result_id"],
+            "subject": subject,
+            "event_type": event_type,
+            "event_key": event_key,
+            "report_period": report_period,
+            "reason": "由第一次DeepSeek语义审核同步输出，Python确定性归组",
+        })
+    buckets: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        key = (normalize_key(row["subject"]), row["event_type"], normalize_key(row["report_period"]))
+        buckets[key].append(row)
+
+    for bucket in buckets.values():
+        representatives: list[dict[str, Any]] = []
+        for row in sorted(bucket, key=lambda value: (normalize_key(value["event_key"]), value["result_id"])):
+            event_key = normalize_key(row["event_key"])
+            subject_key = normalize_key(row["subject"])
+            if subject_key and event_key.startswith(subject_key):
+                event_key = event_key[len(subject_key):]
+            event_key = re.sub(r"服务责任", "责任", event_key)
+            event_key = re.sub(r"(归属|讨论|情况|问题|事件)$", "", event_key)
+            representative = next((candidate for candidate in representatives if difflib.SequenceMatcher(
+                None, event_key, candidate["similarity_key"], autojunk=False
+                ).ratio() >= 0.75), None)
+            if representative is None:
+                representative = {
+                    "similarity_key": event_key,
+                    "candidate_group_id": candidate_group_id(row),
+                }
+                representatives.append(representative)
+            row["candidate_group_id"] = representative["candidate_group_id"]
+    return rows
 
 
 def editorial_prompt(root: Path, topic_samples: str) -> str:
@@ -491,16 +571,7 @@ def main() -> None:
 
     grouping_started = now_iso()
     wall = time.perf_counter()
-    grouping_payload = [compact_material(item) for item in items]
-    grouping_payload.sort(key=lambda item: (
-        normalize_key("|".join(item["semantic_review"].get("companies") or [])),
-        item["result_id"],
-    ))
-    grouping = run_phase(
-        phase="grouping", items=grouping_payload, batch_size=args.grouping_batch_size,
-        client=client, system_prompt=GROUPING_PROMPT, validator=validate_grouping,
-        checkpoint=grouping_checkpoint, id_field="result_id",
-    )
+    grouping = build_grouping_from_semantic_reviews(items)
     grouping_elapsed = time.perf_counter() - wall
     groups = build_groups(items, grouping)
     atomic_write_json(groups_path, {
@@ -510,9 +581,16 @@ def main() -> None:
         "candidate_groups": groups,
         "material_grouping": grouping,
     })
-    atomic_write_json(Path(args.grouping_audit), phase_audit(
-        "grouping", grouping_started, grouping_elapsed, client, len(items), len(grouping)
-    ))
+    grouping_audit = phase_audit(
+        "grouping_deterministic", grouping_started, grouping_elapsed, client, len(items), len(grouping)
+    )
+    grouping_audit.update({
+        "model": "none",
+        "request_count": 0,
+        "retry_count": 0,
+        "method": "fields_from_first_semantic_review_then_python_grouping",
+    })
+    atomic_write_json(Path(args.grouping_audit), grouping_audit)
 
     decision_started = now_iso()
     wall = time.perf_counter()

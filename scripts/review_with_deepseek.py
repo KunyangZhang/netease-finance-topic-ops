@@ -23,7 +23,14 @@ import requests
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 ALLOWED_DECISIONS = {"include", "exclude"}
 ALLOWED_GRADES = {"S", "A", "B", "C", "D", None, ""}
-REVIEW_SCHEMA_VERSION = 2
+REVIEW_SCHEMA_VERSION = 3
+EVENT_TYPES = {
+    "earnings", "sales", "product_launch", "price_change", "channel_change",
+    "store_change", "regulatory", "litigation", "governance", "financing",
+    "m_and_a", "restructuring", "consumer_rights", "product_quality",
+    "supply_chain", "strategy", "employment", "ipo", "capital_market",
+    "industry_competition", "other",
+}
 DEFAULT_CONCURRENCY = 1000
 SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定资料的标题、摘要、作者、来源和落地页信息，进行宽口径语义判断。禁止使用关键词命中、词典、正则或标题规则决定纳入与排除，也不要追求固定纳入比例。此阶段只判断资料是否值得进入编辑池，不做最终报送裁决：只要消费领域企业或品牌材料存在可核验的经营动作、数字变化、消费者影响、同行对比或事实反差，就优先include；不得因为事件看起来不够重大、分析深度暂时不足、企业知名度待编辑判断、已有历史报道或暂时只能做小稿而过早exclude。企业知名度、小众主体淘汰和最终报送数量由后续agent编辑判断。
 
@@ -37,9 +44,10 @@ SYSTEM_PROMPT = """你是财经新闻语义审核员。逐条直接阅读给定�
 信源等级：S为原始法定或直接责任主体，包括公告、财报、监管文件、政府公报、裁判文书和公司正式声明；A为界面、澎湃、新京报、第一财经、每日经济新闻、央视财经等权威媒体的原创采写或可追溯专业数据；B为虎嗅、36氪、凤凰财经、新浪财经等商业媒体原创或可信研究；C为聚合、转载、评论、营销稿和摘要；D为投诉、社交帖子、热搜、论坛及匿名爆料。必须按具体页面和实际原始出处评级，不能仅按平台名评级。
 虎嗅的is_original和source_label是页面来源元数据，可辅助判断是否原创，但不得单独决定include或exclude，也不得据此自动定级。
 
-公司识别：每条记录必须输出companies数组。只填写新闻事件中明确涉及且处于叙事中心的公司或品牌标准名称，最多5个；同一公司不得重复。行业政策、宏观数据或无法确认企业主体时输出空数组。不得通过关键词、标题词典或简称规则猜测企业。
+公司识别与事件归一化：每条记录必须输出companies数组，并额外输出用于后续确定性归组的subject、event_type、event_key、report_period。subject填写最适合作为消费选题核心主体的公司或品牌标准名称；event_type只能使用给定枚举；event_key使用简短、稳定、可跨来源匹配的中文事件名称，不写媒体标题或评价；report_period填写事件对应的报告期或发生期，无法确定时写unspecified。相同主体、事件和报告期必须尽量使用完全一致的字段。公司标准名不能靠关键词猜测；没有明确主体时subject为空。
+事件类型枚举：earnings、sales、product_launch、price_change、channel_change、store_change、regulatory、litigation、governance、financing、m_and_a、restructuring、consumer_rights、product_quality、supply_chain、strategy、employment、ipo、capital_market、industry_competition、other。
 
-只返回一个JSON对象，格式为 {\"reviews\":[...] }。每个输入result_id必须有且只有一条记录，不得增加陌生ID。每条记录包含：result_id、decision、industry、companies、source_channel、channel_category、grade、reason。decision只能为include或exclude。include必须填写industry、companies、实际source_channel、channel_category和S至D等级；exclude的companies必须为空数组，industry和grade可为null，但reason必须具体。不要输出Markdown。"""
+只返回一个JSON对象，格式为 {\"reviews\":[...] }。每个输入result_id必须有且只有一条记录，不得增加陌生ID。每条记录包含：result_id、decision、industry、companies、subject、event_type、event_key、report_period、source_channel、channel_category、grade、reason。decision只能为include或exclude。include必须填写industry、companies、subject、event_type、event_key、report_period、实际source_channel、channel_category和S至D等级；exclude的companies、subject、event_key可为空，industry和grade可为null，但reason必须具体。不要输出Markdown。"""
 
 
 def now_iso() -> str:
@@ -121,11 +129,23 @@ def validate_batch(
             or grade not in {"S", "A", "B", "C", "D"}
         ):
             raise ValueError(f"incomplete include record for {result_id}")
+        subject = str(row.get("subject") or "").strip()
+        event_type = str(row.get("event_type") or "").strip()
+        event_key = str(row.get("event_key") or "").strip()
+        report_period = str(row.get("report_period") or "").strip() or "unspecified"
+        if decision == "include" and (
+            event_type not in EVENT_TYPES or not event_key
+        ):
+            raise ValueError(f"incomplete grouping fields for {result_id}")
         normalized.append({
             "result_id": result_id,
             "decision": decision,
             "industry": row.get("industry") or None,
             "companies": companies,
+            "subject": subject,
+            "event_type": event_type if event_type in EVENT_TYPES else None,
+            "event_key": event_key or None,
+            "report_period": report_period,
             "source_channel": row.get("source_channel") or None,
             "channel_category": row.get("channel_category") or None,
             "grade": grade or None,
