@@ -555,11 +555,10 @@ def validate_grouped_disposition(disposition: dict[str, Any]) -> None:
             raise ValueError(f"promote disposition conflicts with route/hard gate: {result_id}")
         if not topic_id:
             raise ValueError(f"promote disposition was not reviewed and linked by Agent: {result_id}")
+        if not str(disposition.get("evaluated_by") or "").startswith("Agent"):
+            raise ValueError(f"promote disposition is not Agent-confirmed: {result_id}")
     elif decision == "drop":
-        if route != "D_drop" or hard_gate not in EDITORIAL_HARD_GATES or confidence != "high":
-            raise ValueError(f"drop disposition is not a high-confidence hard gate: {result_id}")
-        if topic_id:
-            raise ValueError(f"drop disposition must not link a candidate topic: {result_id}")
+        raise ValueError(f"DeepSeek preliminary drop must not enter delivery: {result_id}")
     else:
         raise ValueError(f"grouped editorial disposition has invalid decision: {result_id}")
 
@@ -1022,7 +1021,7 @@ def main() -> None:
     )
     ingest_p.add_argument(
         "--require-editorial-dispositions", action="store_true",
-        help="Require one promote/drop editorial disposition for every DeepSeek include result",
+        help="Legacy mode: require one editorial disposition for every DeepSeek include result",
     )
     ingest_p.add_argument(
         "--require-grouped-editorial-dispositions", action="store_true",

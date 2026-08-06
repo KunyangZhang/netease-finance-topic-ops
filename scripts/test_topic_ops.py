@@ -16,6 +16,7 @@ class GateTests(unittest.TestCase):
             "topic_id": "2026-08-06-test", "candidate_group_id": "group-1",
             "subject": "测试品牌", "event_type": "regulatory", "event_key": "监管立案",
             "report_period": "2026-08-06", "hard_gate": "", "confidence": "medium",
+            "evaluated_by": "Agent editorial confirmation",
         }
         topic_ops.validate_grouped_disposition(promoted)
         dropped = {
@@ -24,11 +25,12 @@ class GateTests(unittest.TestCase):
             "event_type": "other", "event_key": "行业泛论", "report_period": "unspecified",
             "hard_gate": "no_concrete_subject", "confidence": "high",
         }
-        topic_ops.validate_grouped_disposition(dropped)
+        with self.assertRaisesRegex(ValueError, "preliminary drop must not enter delivery"):
+            topic_ops.validate_grouped_disposition(dropped)
         with self.assertRaisesRegex(ValueError, "not reviewed and linked by Agent"):
             topic_ops.validate_grouped_disposition({**promoted, "topic_id": None})
-        with self.assertRaisesRegex(ValueError, "high-confidence hard gate"):
-            topic_ops.validate_grouped_disposition({**dropped, "confidence": "medium"})
+        with self.assertRaisesRegex(ValueError, "not Agent-confirmed"):
+            topic_ops.validate_grouped_disposition({**promoted, "evaluated_by": "DeepSeek"})
 
     def test_rejected_topic_requires_a_specific_current_reason(self) -> None:
         with self.assertRaisesRegex(ValueError, "missing topic-specific rejection reason"):

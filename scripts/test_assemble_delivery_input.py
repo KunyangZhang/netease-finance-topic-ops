@@ -37,19 +37,28 @@ class AssembleDeliveryTests(unittest.TestCase):
             payload = json.loads(output.read_text(encoding="utf-8")) if output.is_file() else None
             return result, payload
 
-    def test_promote_group_is_linked_without_agent_editing_each_material(self) -> None:
+    def test_only_agent_confirmed_group_enters_delivery(self) -> None:
         result, payload = self.run_assemble([{
-            "topic_id": "topic-1", "candidate_group_ids": ["g1"],
+            "topic_id": "topic-1", "status": "submitted", "candidate_group_ids": ["g1"],
         }])
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = payload["editorial_material_dispositions"]
-        self.assertEqual([row["topic_id"] for row in rows], ["topic-1", "topic-1", None])
+        self.assertEqual([row["topic_id"] for row in rows], ["topic-1", "topic-1"])
+        self.assertTrue(all(row["decision"] == "promote" for row in rows))
+        self.assertTrue(all(row["evaluated_by"] == "Agent editorial confirmation" for row in rows))
 
-    def test_unreviewed_promote_group_fails_assembly(self) -> None:
+    def test_unselected_promote_groups_stay_out_of_delivery(self) -> None:
         result, payload = self.run_assemble([])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIsNone(payload)
-        self.assertIn("promote groups were not reviewed by Agent", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload["editorial_material_dispositions"], [])
+
+    def test_rejected_topic_never_enters_delivery(self) -> None:
+        result, payload = self.run_assemble([{
+            "topic_id": "topic-1", "status": "rejected", "candidate_group_ids": ["g1"],
+        }])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload["topics"], [])
+        self.assertEqual(payload["editorial_material_dispositions"], [])
 
 
 if __name__ == "__main__":

@@ -33,8 +33,8 @@ class ProductionContractTests(unittest.TestCase):
         self.assertIn("固定十二源采集", text)
         self.assertIn("DeepSeek语义审核", text)
         self.assertIn("DeepSeek主体/事件/报告期归组", text)
-        self.assertIn("agent只复核promote候选", text)
-        self.assertIn("DeepSeek初改 -> Codex范例复审 -> DeepSeek终改", text)
+        self.assertIn("agent内部复核全部promote组", text)
+        self.assertIn("并行一题一子agent质量闭环", text)
         self.assertIn("references/final-quality-loop.md", text)
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
@@ -50,7 +50,8 @@ class ProductionContractTests(unittest.TestCase):
             self.assertIn(name, script)
         self.assertIn("Agent后续只复核promote", script)
         self.assertIn("confidence != \"high\"", script)
-        self.assertIn("promote groups were not reviewed by Agent", assembler)
+        self.assertIn('{"submitted", "approved"}', assembler)
+        self.assertIn('"Agent editorial confirmation"', assembler)
         self.assertIn("--require-grouped-editorial-dispositions", ingest)
 
     def test_editorial_prompt_uses_evidence_driven_length_and_structure(self) -> None:

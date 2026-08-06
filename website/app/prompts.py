@@ -4,9 +4,10 @@ from pathlib import Path
 
 from . import config
 
-PER_TOPIC_WORD_LOOP = """Word质量闭环必须采用“一题一子agent”模式：先冻结全部submitted/approved报送题的manifest；manifest有N题就创建N个独立子agent，一题一agent。每个子agent只处理自己的topic_id和独立目录，独立完成本题最终判断、结构化JSON或Markdown写作、DeepSeek初改、Codex范例复审、保留第一轮完整对话的DeepSeek终改；Codex复审也必须由该题子agent完成，主agent通常不得代写或代审。子agent失败时先在本题原独立上下文重试一次，仍失败则允许主agent接管本题做一次最终重试，两级重试均失败才判整批失败。主agent负责分发、核对manifest题数=子agent数=独立终稿数、确定性合并和交付生成；闭环前不生成初始Word，各题先产出结构化JSON或Markdown，全部合并后只统一生成一次最终Word，并据同一合并结果生成SQLite、Excel和网页。"""
+PER_TOPIC_WORD_LOOP = """Word质量闭环必须采用“全部题并行、一题一子agent”模式：先冻结全部submitted/approved报送题的manifest；manifest有N题就一次性并行提交N个独立子agent，一题一agent，不得逐题串行等待。每个子agent只处理自己的topic_id和独立目录，独立完成本题最终判断、结构化JSON或Markdown写作、DeepSeek初改、Codex范例复审、保留第一轮完整对话的DeepSeek终改；Codex复审也必须由该题子agent完成，主agent通常不得代写或代审。并发槽不足时只能由运行环境调度已经全部提交的任务。子agent失败时先在本题原独立上下文重试一次，仍失败则允许主agent接管本题做一次最终重试，两级重试均失败才判整批失败。主agent负责并发分发、核对manifest题数=子agent数=独立终稿数、确定性合并和交付生成；闭环前不生成初始Word，各题先产出结构化JSON或Markdown，全部合并后只统一生成一次最终Word，并据同一合并结果生成SQLite、Excel和网页。"""
 
 T1_DAILY = """使用 $netease-finance-topic-ops 执行 {date} 的每日选题全流程：
+强制交付边界：Agent须在内部完整复核全部DeepSeek promote组，但DeepSeek预分流及Agent淘汰、重复、未报送结论只留运行审计，不得创建rejected/duplicate topic，不得写入agent-topics.json、candidates.json、SQLite或前端。只有Agent最终确认submitted/approved的报送题才创建完整topic结构、保存candidate_group_ids并进入交付。此边界优先于下文任何旧的候选留痕表述；入库不得使用--require-editorial-dispositions，只使用--require-grouped-editorial-dispositions。
 开始编辑判断和写作前，读取选题通过样本学习文件 `{topic_samples}`。只学习已通过样本的判断方式、结构、信息取舍和表达，严禁把样本中的公司事实、数字或结论移植到新选题；文件不存在或没有启用样本时继续执行固定规则。
 只运行固定生产链：界面、澎湃、虎嗅、36氪、腾讯新闻、同花顺财经、新京报财经、第一财经、每日经济新闻、凤凰财经、央视财经和新浪财经确定性采集，不调用大语言模型采集且不扩展其他平台；十二源均实际执行后，单个来源标记limited或incomplete只记覆盖警告，不得阻断DeepSeek及后续交付，不得为此重采或换源；
 然后执行DeepSeek逐条语义审核；审核采用宽口径，只要消费企业材料有可核验动作、数字、消费者影响、对比或反差就优先include，不得因已有历史报道或暂时只能做小稿过早exclude；随后必须运行scripts/run_deepseek_editorial_groups.sh，由DeepSeek并发标准化全部include的主体、事件和报告期，按同主体同事件同报告期归并候选资料组，再把原Agent实际使用的价值规则文件原文放入DeepSeek上下文，按资料组并发生成A/B/C/D及promote/drop。drop只允许明确、高置信硬门槛，不确定或C类可能成立时必须promote；Agent只复核promote组，不复核drop，逐题保存candidate_group_ids，再由assemble_delivery_input.py自动回填组内全部资料的topic_id；正式报送只选择消费领域的全国性知名企业、大众熟知品牌或广泛使用的平台，小众或公众认知很弱的企业一律不得进入报送题，也不得用于凑数量；优先选择有可证实对比、反差或矛盾的知名主体；不得输出没有具体企业或品牌主体的纯政策、宏观或行业泛论选题，外国企业必须以中国区业务事实和影响为主线，只有全球或海外动态而无中国区关联时不得报送；候选形成后才可使用Web Search定位一手资料、权威原创报道和交叉验证来源，不得扩展原始新闻池；官方原文优先但不是硬门槛，官网打不开或解析失败只能记录限制，不得自动撤题；再完成网易查重并选择至少2条，不设数量上限；2条只是下限，必须完整评估全部promote候选，合格题均可报送，不得压缩到少数几条；以前有报道但三天内没有新增量不得单独淘汰；
@@ -15,6 +16,7 @@ T1_DAILY = """使用 $netease-finance-topic-ops 执行 {date} 的每日选题全
 生产任务不得修改Skill、采集器、审核器、生成器或验证器；正式每日报送以至少2条为目标，继续评估和补证后仍不足2条时也必须完成全部交付物和验证，并提示实际题数与具体缺口。"""
 
 T2_REDO_FULL = """对 {date} 的选题执行整体重做：
+强制交付边界：Agent内部复核全部DeepSeek promote组；未报送、淘汰和重复结论只留运行审计，不创建topic、不入库、不进前端。只有Agent最终确认submitted/approved的题才创建完整结构并进入交付；入库不得使用--require-editorial-dispositions。此边界优先于下文旧表述。
 开始重做前读取选题通过样本学习文件 `{topic_samples}`，只学习判断方式、结构、取舍和表达，不复制样本事实。
 1) 将 topic-ledger.sqlite 中 {date} 所有非 published 题目的状态经 decisions 表留痕（原因"整体重做"，actor=website-redo）后置为 expired；
 2) 使用 $netease-finance-topic-ops 按固定十二源采集、DeepSeek宽口径审核、DeepSeek主体/事件/报告期归组、DeepSeek组级价值预分流、Agent只复核promote候选、候选补证和网易查重的唯一流程重新执行；组级判断必须嵌入原Agent规则文件全文，drop只允许高置信硬门槛，不确定时必须promote，Agent不得复核drop；Agent逐题保存candidate_group_ids，由assemble_delivery_input.py自动回填逐条topic_id，并使用topic_ops.py ingest --require-editorial-dispositions --require-grouped-editorial-dispositions入库；正式报送只选择消费领域全国性知名企业、大众熟知品牌或广泛使用的平台，小众企业不得报送或凑数量，并优先选择具有可证实对比、反差或矛盾的知名主体；不得输出没有具体企业或品牌主体的纯政策、宏观或行业泛论选题，外国企业必须以中国区业务事实和影响为主线；Web Search只用于候选后补证和查重，不得扩展原始新闻池；官方页面访问失败不得自动撤题；以前有报道但三天内没有新增量不得单独淘汰；
@@ -22,6 +24,7 @@ T2_REDO_FULL = """对 {date} 的选题执行整体重做：
 用户补充要求：{user_instruction}"""
 
 T3_REDO_EDITORIAL = """使用 $netease-finance-topic-ops 对 {date} 执行“编辑判断与选题Word重做”。这是编辑阶段重做，不是整体重做，必须实际执行文件操作和命令，不能只给计划、说明或总结后退出。
+强制交付边界：Agent内部复核全部DeepSeek promote组；未报送、淘汰和重复结论只留运行审计，不创建topic、不入库、不进前端。只有Agent最终确认submitted/approved的题才创建完整结构并进入交付；入库不得使用--require-editorial-dispositions。此边界优先于下文旧表述。
 
 固定边界：
 1) 直接复用 outputs/{date}/raw-materials.json、deepseek-material-reviews.json 和现有审核审计；禁止重新采集固定十二源，禁止重新调用DeepSeek逐条语义审核，禁止改写这三类上游产物。若上游文件缺失或结构不完整，任务应失败并指出缺口。

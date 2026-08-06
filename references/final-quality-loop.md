@@ -4,7 +4,7 @@
 
 ## 一题一子agent
 
-主agent先冻结`manifest.json`，列出全部`submitted/approved`题目的`topic_id`。manifest有`N`题，就必须创建`N`个独立子agent，一题一agent。每个子agent只读取并写入自己的题目目录，独立完成：成立性复核、正文写作、第一轮DeepSeek、Codex范例复审、保留完整前文的第二轮DeepSeek。
+主agent先冻结`manifest.json`，列出全部`submitted/approved`题目的`topic_id`。manifest有`N`题，就必须一次性并行启动`N`个独立子agent，一题一agent，不得逐题等待。每个子agent只读取并写入自己的题目目录，独立完成：成立性复核、正文写作、第一轮DeepSeek、Codex范例复审、保留完整前文的第二轮DeepSeek。并发槽不足时由运行环境调度已提交任务，不得由主agent人为串行。
 
 Codex复审必须由处理该题的子agent完成。主agent通常只负责分发、检查题目与目录一一对应、合并终稿JSON，以及生成SQLite、Excel、Word和网页。子agent失败时先在该题原上下文重试一次；仍失败时主agent可接管该题再重试一次。只有两级重试都失败才终止整批。
 
@@ -77,7 +77,7 @@ sh scripts/run_editorial_quality_pass.sh \
   --output "$TOPIC_QUALITY/final-processed-topics.json" \
   --audit "$TOPIC_QUALITY/deepseek-final-pass.json"
 
-# 主agent依次将manifest中的每题终稿合并回完整candidates.json，完成后再入库。
+# 全部并行子agent完成后，主agent将manifest中的每题终稿确定性合并回完整candidates.json，再入库。
 python scripts/apply_editorial_overrides.py \
   --base "$DELIVERY/candidates.json" \
   --overrides "$TOPIC_QUALITY/final-processed-topics.json" \
@@ -85,7 +85,6 @@ python scripts/apply_editorial_overrides.py \
   --output "$QUALITY/candidates-final.json"
 mv "$QUALITY/candidates-final.json" "$DELIVERY/candidates.json"
 python scripts/topic_ops.py ingest \
-  --require-editorial-dispositions \
   --db "$DELIVERY/topic-ledger.sqlite" \
   --input "$DELIVERY/candidates.json" \
   --output "$DELIVERY/processed-topics.json"

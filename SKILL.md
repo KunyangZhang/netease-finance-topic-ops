@@ -7,7 +7,7 @@ description: 运行网易财经消费行业每日选题固定生产链：无模�
 
 每日选题生产任务只运行这一条生产链，不扩源、不跳步、不在生产任务中修改脚本：
 
-`固定十二源采集 -> DeepSeek语义审核 -> DeepSeek主体/事件/报告期归组 -> DeepSeek组级A/B/C/D预分流 -> agent只复核promote候选 -> 定向补证 -> 网易查重 -> 选出至少2题且不设上限 -> SQLite/Excel/Word -> DeepSeek初改 -> Codex范例复审 -> DeepSeek终改 -> 完整性验证 -> 网页匹配`
+`固定十二源采集 -> DeepSeek语义审核 -> DeepSeek主体/事件/报告期归组 -> DeepSeek组级A/B/C/D预分流 -> agent内部复核全部promote组 -> 只为最终报送题建结构 -> 定向补证与网易查重 -> 并行一题一子agent质量闭环 -> SQLite/Excel/Word/网页一次生成 -> 完整性验证`
 
 ## 任务模式边界
 
@@ -25,8 +25,8 @@ description: 运行网易财经消费行业每日选题固定生产链：无模�
 - 原始池只包含界面新闻、澎湃新闻、虎嗅、36氪、腾讯新闻、同花顺财经、新京报财经、第一财经、每日经济新闻、凤凰财经、央视财经和新浪财经。不得加入IT之家或其他平台，不使用Web Search扩充原始池。Web Search只在高潜候选形成后用于定位一手资料、权威原创报道和必要的交叉验证来源。
 - 采集阶段不调用大语言模型，不按关键词、行业或标题删除新闻；只做时间过滤、字段规范化和URL去重。
 - DeepSeek先做逐条宽口径语义审核，再按主体、事件和报告期归并`include`资料组，并使用与原agent相同的价值门槛并发生成组级`promote/drop`预分流；DeepSeek不做最终报送和写作。agent不得预筛或改写逐条`include/exclude`结论。
-- `drop`只允许明确、高置信硬门槛；任何不确定、材料可能互补或C类可能成立的组一律`promote`。agent只复核`promote`候选组，不逐条复核`drop`，随后完成补证、查重、最终状态和编辑内容。
-- Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一题一子agent：有几条报送题就创建几个独立子agent。每个子agent只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责分发、完整性检查、结构化合并和确定性文件生成。
+- `drop`只允许明确、高置信硬门槛；任何不确定、材料可能互补或C类可能成立的组一律`promote`。agent只在内部复核`promote`候选组，不逐条复核`drop`；DeepSeek预分流和Agent未报送结论都不进入前端或交付结构。
+- Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一次性并行启动一题一子agent：有几条报送题就同时提交几个独立子agent，不得逐题串行等待。每个子agent只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责并发分发、完整性检查、结构化合并和确定性文件生成。
 - 生产运行不得创建或修改采集器、审核器、入库器、生成器、验证器和Skill规则。发现代码问题时终止生产任务，另开维护任务。
 - DeepSeek和腾讯新闻凭证只从本机安全配置读取，不写入仓库、日志、命令参数或产物。
 
@@ -143,13 +143,13 @@ sh scripts/run_deepseek_editorial_groups.sh \
 
 `drop`只允许`no_concrete_subject`、`outside_consumer_scope`、`foreign_without_china_link`、`local_or_niche_subject`、`pure_macro_or_policy`、`no_substantive_consequence`、`insufficient_verifiable_facts`、`direct_veto`或`non_news_content`之一，并且`confidence=high`；模型不确定、组内资料可能互补、主体边界不清或C类可能成立时必须`promote`。不得因已有报道、三日内无新增事实、官网打不开、S级原文不足或只能做C类而`drop`。
 
-逐条回填记录固定包含`result_id`、`decision=promote|drop`、具体`reason`、`story_route`、`candidate_group_id`、`subject`、`event_type`、`event_key`、`report_period`、`hard_gate`、`confidence`、关联`topic_id`、`evaluated_by`和`evaluated_at`。全部DeepSeek `include`必须恰有一条编辑去向记录。预分流时`topic_id`为空；只有agent复核`promote`组后由确定性组装脚本回填。
+DeepSeek逐条预分流记录固定包含`result_id`、`decision=promote|drop`、具体`reason`、`story_route`、`candidate_group_id`、`subject`、`event_type`、`event_key`、`report_period`、`hard_gate`、`confidence`、空`topic_id`、`evaluated_by`和`evaluated_at`。全部DeepSeek `include`必须恰有一条预分流记录，但该文件只作后端审计，不组装进`candidates.json`、SQLite或前端。只有agent最终确认报送的组，才由确定性脚本生成Agent确认的`promote`交付记录并回填`topic_id`。
 
 A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定为资讯小稿。不得为凑题升级类别。
 
 ## 5. Agent只复核promote并形成高潜候选
 
-agent只读取`deepseek-editorial-dispositions.json`中的`promote`组，不逐条复核或重写`drop`。对每个`promote`组综合组内全部资料重新确认主体知名度、消费范围、A/B/C路由和候选价值；允许多个组归并为同一候选，但每个`promote`组必须且只能关联一个候选题，包括最终因补证、查重或价值判断被标为`rejected/duplicate`的候选。agent输出的每个题目必须列出`candidate_group_ids`，不得直接修改组内每条disposition。
+agent只读取`deepseek-editorial-dispositions.json`中的`promote`组，不逐条复核或重写`drop`。对全部`promote`组在内部逐组执行原Agent价值判断，综合组内资料重新确认主体知名度、消费范围、A/B/C路由、候选价值、补证和查重；不得在找到少数题后提前停止。未报送、淘汰和重复判断不创建topic对象、不写`agent-topics.json`、不进入SQLite或前端。只有最终确认`submitted`的题才创建完整结构并列出其`candidate_group_ids`；多个组可以归并到同一报送题。
 
 每个候选整理为：
 
@@ -209,7 +209,7 @@ agent只读取`deepseek-editorial-dispositions.json`中的`promote`组，不逐�
 
 ## 9. 生成SQLite、Excel和闭环输入
 
-agent先将复核后的候选写入`$DELIVERY/agent-topics.json`，每题保留所处理的`candidate_group_ids`。再用确定性脚本把DeepSeek逐条去向合并进`$RUN_DIR/delivery/candidates.json`并自动回填所有`promote`资料的`topic_id`；任何未被agent处理的`promote`组都会让组装失败。字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
+agent只将最终确认报送的题写入`$DELIVERY/agent-topics.json`，每题状态为`submitted`并保留所采用的`candidate_group_ids`。再用确定性脚本从DeepSeek审计中只提取这些报送组的资料，生成Agent确认的`promote`记录并写入`$RUN_DIR/delivery/candidates.json`；未报送组不得进入该文件。字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
 
 ```bash
 DELIVERY="$RUN_DIR/delivery"
@@ -220,7 +220,6 @@ python scripts/assemble_delivery_input.py \
   --topics "$DELIVERY/agent-topics.json" \
   --output "$DELIVERY/candidates.json"
 python scripts/topic_ops.py ingest \
-  --require-editorial-dispositions \
   --require-grouped-editorial-dispositions \
   --db "$DELIVERY/topic-ledger.sqlite" \
   --input "$DELIVERY/candidates.json" \
@@ -243,7 +242,7 @@ python scripts/build_workbook_fallback.py \
 
 每日正式报送题清单确定后，读取`references/final-quality-loop.md`并执行逐题隔离的三段闭环。范例固定使用`assets/editorial-exemplar.txt`，只学习写作水准、风格、格式、篇幅和段落密度，不作为事实信源。闭环前不得生成Word；每个子agent先产出本题结构化JSON或Markdown，全部完成并合并后只统一生成一次最终Word。
 
-必须先冻结报送题manifest。manifest中有`N`个`submitted/approved`题目，就必须创建`N`个独立子agent，一题一agent，不得让一个子agent处理多题。每个子agent使用独立目录、独立上下文和独立审计文件，自行完成本题成立性复核、写作、DeepSeek初改、Codex范例复审及保留第一轮完整对话的DeepSeek终改。子agent失败时先在该题原独立上下文内重试；再次失败时允许主agent接管该题做一次最终重试。只有两级重试仍失败才判整批失败。除该兜底外，主agent不得代替子agent判断、写作或复审。
+必须先冻结报送题manifest。manifest中有`N`个`submitted/approved`题目，就必须一次性并行启动`N`个独立子agent，一题一agent；不得处理完一题再启动下一题，也不得让一个子agent处理多题。每个子agent使用独立目录、独立上下文和独立审计文件，自行完成本题成立性复核、写作、DeepSeek初改、Codex范例复审及保留第一轮完整对话的DeepSeek终改。若并发槽小于N，只允许由运行环境排队调度已一次性提交的任务，主agent不得人为串行。子agent失败时先在该题原独立上下文内重试；再次失败时允许主agent接管该题做一次最终重试。只有两级重试仍失败才判整批失败。
 
 1. DeepSeek读取当前Word文本、每题结构化内容、对应信源及范例，先比较差距，再在现有版本上改写。每段不超过150字，段首用简洁、准确且贴合本段的短语总括，不设置字数或字符类型硬门槛；必须逐题重写`contradictions`，删除通用占位句和跨题重复矛盾；保证选题有一条完整主线，依照证据自然递进，不机械套用“结果、原因、检验”或固定板块数量，权威信源只服务主线。
    还必须按稿件形态与范例对应检查有效信息量，Word正文的信息量和数据密度原则上只能比对应范文多、不能明显更少：A/B类中深度或深度题对照宜家范例，C类小稿对照盒马、山姆、膳魔师范例。只把推进主线的已核事实、编辑测算和有明确核验对象的问题视为有效内容；标题、类型行、板块标题、提纲、信源或“待核/需说明”占位句不能用来制造内容充足的假象。不得设置固定条数、字符数或字数阈值，也不允许机械拆段凑数；应由DeepSeek和Codex结合题材复杂度、证据丰富度和对应范文判断是否明显偏薄。内容不足时在现有证据范围内补足，证据不足则回到报送判断，不得注水或虚构。

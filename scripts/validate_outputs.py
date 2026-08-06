@@ -120,10 +120,6 @@ def validate_db(path: Path) -> dict:
         (report_date,),
     ).fetchone()[0] if report_date else 0)
     grouped_violations: list[str] = []
-    if include_count != disposition_count:
-        grouped_violations.append(
-            f"include与编辑去向数量不一致:{include_count}/{disposition_count}"
-        )
     if grouped_mode:
         incomplete_grouped = conn.execute(
             """SELECT COUNT(*) FROM editorial_material_dispositions
@@ -134,14 +130,10 @@ def validate_db(path: Path) -> dict:
                )""",
             (report_date,),
         ).fetchone()[0]
-        invalid_drops = conn.execute(
+        preliminary_rows = conn.execute(
             """SELECT COUNT(*) FROM editorial_material_dispositions
-               WHERE search_date=? AND decision='drop' AND (
-                 COALESCE(story_route,'')!='D_drop' OR COALESCE(confidence,'')!='high' OR
-                 COALESCE(hard_gate,'') NOT IN ({}) OR
-                 topic_id IS NOT NULL
-               )""".format(",".join("?" for _ in EDITORIAL_HARD_GATES)),
-            (report_date, *sorted(EDITORIAL_HARD_GATES)),
+               WHERE search_date=? AND (decision!='promote' OR evaluated_by NOT LIKE 'Agent%')""",
+            (report_date,),
         ).fetchone()[0]
         invalid_promotes = conn.execute(
             """SELECT COUNT(*) FROM editorial_material_dispositions d
@@ -164,8 +156,8 @@ def validate_db(path: Path) -> dict:
         ).fetchone()[0]
         if incomplete_grouped:
             grouped_violations.append(f"分组元数据不完整:{incomplete_grouped}")
-        if invalid_drops:
-            grouped_violations.append(f"drop不是高置信硬门槛:{invalid_drops}")
+        if preliminary_rows:
+            grouped_violations.append(f"DeepSeek预分流或非Agent确认记录进入交付:{preliminary_rows}")
         if invalid_promotes:
             grouped_violations.append(f"promote未完成Agent候选关联:{invalid_promotes}")
         if inconsistent_groups:

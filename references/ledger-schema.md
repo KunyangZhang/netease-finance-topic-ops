@@ -8,7 +8,7 @@
 4. `配置与词表`：行业、状态、来源等级、评分权重和否决项。
 
 SQLite另保存逐条搜索资料；搜索日志只记录查询批次，不能替代资料明细。
-`editorial_material_dispositions`逐条保存每个DeepSeek `include`经主体、事件和报告期归组后的去向，`decision`仅允许`promote`或`drop`；必须记录具体理由、A/B/C/D路由、`candidate_group_id`、标准主体、事件类型、事件键、报告期、硬门槛、置信度、关联候选题、评估者和时间。每个`include`恰有一条记录。`drop`必须是DeepSeek判定的高置信硬门槛且不关联候选题；agent只复核`promote`组，每个`promote`组必须通过候选的`candidate_group_ids`确定性回填同一`topic_id`，禁止逐条手工改写或留下未复核组。
+DeepSeek对每个`include`的完整组级预分流只保存在运行目录的审计JSON，不进入SQLite或前端。`editorial_material_dispositions`只保存Agent最终确认报送题所关联资料的`promote`记录；必须记录具体理由、A/B/C路由、`candidate_group_id`、标准主体、事件类型、事件键、报告期、置信度、关联题、Agent评估者和时间。未报送、淘汰或重复的组不生成topic结构，也不进入交付库。每个最终报送组通过题目的`candidate_group_ids`确定性回填同一`topic_id`，禁止逐条手工改写。
 
 ## 关键字段
 

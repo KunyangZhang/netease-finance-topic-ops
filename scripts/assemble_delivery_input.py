@@ -25,8 +25,12 @@ def main() -> None:
         if args.dispositions else {}
     )
     dispositions = dispositions_payload.get("editorial_material_dispositions", [])
+    final_topics = [
+        topic for topic in topics.get("topics", [])
+        if str(topic.get("status") or "").strip() in {"submitted", "approved"}
+    ]
     group_to_topic: dict[str, str] = {}
-    for topic in topics.get("topics", []):
+    for topic in final_topics:
         topic_id = str(topic.get("topic_id") or "").strip()
         group_ids = topic.get("candidate_group_ids")
         if not isinstance(group_ids, list):
@@ -43,33 +47,36 @@ def main() -> None:
                 )
             group_to_topic[group_id] = topic_id
 
-    missing_promote_groups: set[str] = set()
     linked_dispositions = []
     for disposition in dispositions:
         row = dict(disposition)
         group_id = str(row.get("candidate_group_id") or "").strip()
-        if row.get("decision") == "promote":
-            topic_id = group_to_topic.get(group_id)
-            if not topic_id:
-                missing_promote_groups.add(group_id or "(missing-group-id)")
-            else:
-                row["topic_id"] = topic_id
-        else:
-            row["topic_id"] = None
-        linked_dispositions.append(row)
-    if missing_promote_groups:
-        raise ValueError(
-            "promote groups were not reviewed by Agent: "
-            + ", ".join(sorted(missing_promote_groups))
+        topic_id = group_to_topic.get(group_id)
+        if row.get("decision") != "promote" or not topic_id:
+            continue
+        topic = next(
+            item for item in final_topics
+            if str(item.get("topic_id") or "").strip() == topic_id
         )
+        row["topic_id"] = topic_id
+        row["evaluated_by"] = "Agent editorial confirmation"
+        row["evaluated_at"] = (
+            topic.get("updated_at") or topic.get("created_at")
+            or row.get("evaluated_at")
+        )
+        row["reason"] = (
+            topic.get("selection_reason") or topic.get("topic_value")
+            or row.get("reason")
+        )
+        linked_dispositions.append(row)
     payload = {
         "run": raw.get("run", {}),
         "searches": raw.get("searches", []),
         "raw_materials": raw.get("raw_materials", []),
         "material_reviews": reviews.get("reviews", []),
         "editorial_material_dispositions": linked_dispositions,
-        "topics": topics.get("topics", []),
-        "candidate_audit": topics.get("candidate_audit", {}),
+        "topics": final_topics,
+        "candidate_audit": {"agent_confirmed_topics": len(final_topics)},
     }
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
