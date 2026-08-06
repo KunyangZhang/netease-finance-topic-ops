@@ -26,7 +26,7 @@ description: 运行网易财经消费行业每日选题固定生产链：无模�
 - 采集阶段不调用大语言模型，不按关键词、行业或标题删除新闻；只做时间过滤、字段规范化和URL去重。
 - DeepSeek逐条宽口径语义审核时同步输出归组字段，Python按主体、事件和报告期归并`include`资料组；DeepSeek再使用与原agent相同的价值门槛并发生成组级`promote/drop`预分流，不做最终报送和写作。agent不得预筛或改写逐条`include/exclude`结论。
 - `drop`只允许明确、高置信硬门槛；任何不确定、材料可能互补或C类可能成立的组一律`promote`。agent只在内部复核`promote`候选组，不逐条复核`drop`；DeepSeek预分流和Agent未报送结论都不进入前端或交付结构。
-- Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一次性并行启动一题一子agent：有几条报送题就同时提交几个独立子agent，不得逐题串行等待。每个子agent只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责并发分发、完整性检查、结构化合并和确定性文件生成。
+- Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一次性并行启动一题一子agent：有几条报送题就同时提交几个独立子agent，不得逐题串行等待。每个写作子agent必须明确选择自定义agent `luna_worker`（`agent_type`或自定义agent名称为`luna_worker`），从`~/.codex/agents/luna-worker.toml`加载`gpt-5.6-luna`与`model_reasoning_effort="max"`；不得用未指定类型的默认worker替代。每个`luna_worker`只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责并发分发、完整性检查、结构化合并和确定性文件生成。
 - 生产运行不得创建或修改采集器、审核器、入库器、生成器、验证器和Skill规则。发现代码问题时终止生产任务，另开维护任务。
 - DeepSeek和腾讯新闻凭证只从本机安全配置读取，不写入仓库、日志、命令参数或产物。
 
@@ -243,7 +243,7 @@ python scripts/build_workbook_fallback.py \
 
 每日正式报送题清单确定后，读取`references/final-quality-loop.md`并执行逐题隔离的三段闭环。范例固定使用`assets/editorial-exemplar.txt`，只学习写作水准、风格、格式、篇幅和段落密度，不作为事实信源。闭环前不得生成Word；每个子agent先产出本题结构化JSON或Markdown，全部完成并合并后只统一生成一次最终Word。
 
-必须先冻结报送题manifest。manifest中有`N`个`submitted/approved`题目，就必须一次性并行启动`N`个独立子agent，一题一agent；不得处理完一题再启动下一题，也不得让一个子agent处理多题。每个子agent使用独立目录、独立上下文和独立审计文件，自行完成本题成立性复核、写作、DeepSeek初改、Codex范例复审及保留第一轮完整对话的DeepSeek终改。若并发槽小于N，只允许由运行环境排队调度已一次性提交的任务，主agent不得人为串行。子agent失败时先在该题原独立上下文内重试；再次失败时允许主agent接管该题做一次最终重试。只有两级重试仍失败才判整批失败。
+必须先冻结报送题manifest。manifest中有`N`个`submitted/approved`题目，就必须在同一分发阶段一次性并行提交`N`个上下文隔离的`luna_worker`子agent，一题一agent；每次spawn都显式指定自定义agent名称或`agent_type=luna_worker`，并把`agent_type: luna_worker`写入manifest。自定义agent类型不得使用继承完整历史的fork；向每个任务直接传入本题ID、输入路径、独立输出目录和完成标准。不得处理完一题再启动下一题，也不得让一个子agent处理多题。每个`luna_worker`使用独立目录、独立上下文和独立审计文件，自行完成本题成立性复核、写作、DeepSeek初改、Codex范例复审及保留第一轮完整对话的DeepSeek终改。若并发槽小于N，仍须先提交全部N个任务，只允许由运行环境排队调度，主agent不得人为串行。子agent失败时先在该题原独立上下文内重试；再次失败时允许主agent接管本题做一次最终重试。只有两级重试仍失败才判整批失败。合并前除核对manifest题数、子agent数、目录数和终稿数外，还必须确认全部manifest项的`agent_type`均为`luna_worker`。
 
 1. DeepSeek读取当前Word文本、每题结构化内容、对应信源及范例，先比较差距，再在现有版本上改写。每段不超过150字，段首用简洁、准确且贴合本段的短语总括，不设置字数或字符类型硬门槛；必须逐题重写`contradictions`，删除通用占位句和跨题重复矛盾；保证选题有一条完整主线，依照证据自然递进，不机械套用“结果、原因、检验”或固定板块数量，权威信源只服务主线。
    还必须按稿件形态与范例对应检查有效信息量，Word正文的信息量和数据密度原则上只能比对应范文多、不能明显更少：A/B类中深度或深度题对照宜家范例，C类小稿对照盒马、山姆、膳魔师范例。只把推进主线的已核事实、编辑测算和有明确核验对象的问题视为有效内容；标题、类型行、板块标题、提纲、信源或“待核/需说明”占位句不能用来制造内容充足的假象。不得设置固定条数、字符数或字数阈值，也不允许机械拆段凑数；应由DeepSeek和Codex结合题材复杂度、证据丰富度和对应范文判断是否明显偏薄。内容不足时在现有证据范围内补足，证据不足则回到报送判断，不得注水或虚构。

@@ -4,15 +4,15 @@
 
 ## 一题一子agent
 
-主agent先冻结`manifest.json`，列出全部`submitted/approved`题目的`topic_id`。manifest有`N`题，就必须一次性并行启动`N`个独立子agent，一题一agent，不得逐题等待。每个子agent只读取并写入自己的题目目录，独立完成：成立性复核、正文写作、第一轮DeepSeek、Codex范例复审、保留完整前文的第二轮DeepSeek。并发槽不足时由运行环境调度已提交任务，不得由主agent人为串行。
+主agent先冻结`manifest.json`，列出全部`submitted/approved`题目的`topic_id`。manifest有`N`题，就必须在同一分发阶段一次性并行提交`N`个上下文隔离的自定义`luna_worker`子agent，一题一agent；每次spawn显式选择自定义agent名称或`agent_type=luna_worker`，不得使用默认worker或未指定类型的子agent。自定义agent类型不得继承完整父线程历史；直接向每个任务传入本题ID、输入路径、独立输出目录和完成标准。每个`luna_worker`只读取并写入自己的题目目录，独立完成：成立性复核、正文写作、第一轮DeepSeek、Codex范例复审、保留完整前文的第二轮DeepSeek。并发槽不足时仍须先提交全部N个任务，由运行环境排队调度，不得由主agent人为串行。
 
-Codex复审必须由处理该题的子agent完成。主agent通常只负责分发、检查题目与目录一一对应、合并终稿JSON，以及生成SQLite、Excel、Word和网页。子agent失败时先在该题原上下文重试一次；仍失败时主agent可接管该题再重试一次。只有两级重试都失败才终止整批。
+Codex复审必须由处理该题的`luna_worker`完成。主agent通常只负责分发、检查题目与目录一一对应、合并终稿JSON，以及生成SQLite、Excel、Word和网页。子agent失败时先在该题原上下文重试一次；仍失败时主agent可接管该题再重试一次。只有两级重试都失败才终止整批。
 
 ## 产物目录
 
 总目录：`outputs/$RUN_DATE/delivery/editorial-quality/`。每题独立目录：`topics/<topic_id>/`。
 
-- `manifest.json`：冻结的报送题ID、子agent标识和完成状态。
+- `manifest.json`：冻结的报送题ID、子agent标识、固定`agent_type: luna_worker`和完成状态。
 - `topics/<topic_id>/draft.md`：该题闭环前的结构化文本快照。
 - `topics/<topic_id>/deepseek-first-pass.json`：该题第一轮完整模型响应。
 - `topics/<topic_id>/deepseek-first-pass-topics.json`：该题第一轮结构化结果。
@@ -103,4 +103,4 @@ python scripts/render_daily_dashboard.py \
   --delivery-dir delivery
 ```
 
-第二轮必须把本题第一轮DeepSeek响应作为`assistant`前文保留，再把本题子agent的Codex意见作为后续`user`消息发送。第二轮输出直接作为本题终稿，不再将校验结果或新增意见发给DeepSeek。主agent必须先确认manifest题数、子agent数、独立目录数和终稿数完全相等，且topic_id无缺失无重复，随后才合并并统一生成一次Word。质量脚本允许删除不服务主线的未使用信源，并自动丢弃陌生`source_id`，不因解释/检验信源数量机械退回；未知数字、超过150字的段落、缺少多段正文、缺失逐题矛盾或跨题重复矛盾都会阻止发布，原台账中的完整信源不受影响。
+第二轮必须把本题第一轮DeepSeek响应作为`assistant`前文保留，再把本题`luna_worker`的Codex意见作为后续`user`消息发送。第二轮输出直接作为本题终稿，不再将校验结果或新增意见发给DeepSeek。主agent必须先确认manifest题数、`luna_worker`子agent数、独立目录数和终稿数完全相等，全部manifest项的`agent_type`均为`luna_worker`，且topic_id无缺失无重复，随后才合并并统一生成一次Word。质量脚本允许删除不服务主线的未使用信源，并自动丢弃陌生`source_id`，不因解释/检验信源数量机械退回；未知数字、超过150字的段落、缺少多段正文、缺失逐题矛盾或跨题重复矛盾都会阻止发布，原台账中的完整信源不受影响。

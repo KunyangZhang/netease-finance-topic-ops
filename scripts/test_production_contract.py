@@ -36,7 +36,12 @@ class ProductionContractTests(unittest.TestCase):
         self.assertIn("Python确定性归组", text)
         self.assertIn("agent内部复核全部promote组", text)
         self.assertIn("并行一题一子agent质量闭环", text)
+        self.assertIn("agent_type=luna_worker", text)
+        self.assertIn("一次性并行提交`N`个上下文隔离的`luna_worker`子agent", text)
         self.assertIn("references/final-quality-loop.md", text)
+        quality_loop = (ROOT / "references" / "final-quality-loop.md").read_text(encoding="utf-8")
+        self.assertIn("agent_type=luna_worker", quality_loop)
+        self.assertIn("仍须先提交全部N个任务", quality_loop)
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
 
