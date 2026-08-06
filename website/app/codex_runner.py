@@ -69,6 +69,11 @@ class JobManager:
     # ---------- 内部执行 ----------
 
     @staticmethod
+    def _wait_for_process(proc, timeout_sec):
+        timeout = int(timeout_sec or 0)
+        return proc.wait(timeout=timeout) if timeout > 0 else proc.wait()
+
+    @staticmethod
     def _runtime_env() -> dict:
         """Normalize the sparse systemd environment for CLI subprocesses."""
         env = os.environ.copy()
@@ -152,7 +157,7 @@ class JobManager:
             with self._lock:
                 self._proc, self._proc_job_id = proc, job_id
             try:
-                rc = proc.wait(timeout=int(cfg["codex"]["timeout_sec"]))
+                rc = self._wait_for_process(proc, cfg["codex"].get("timeout_sec"))
             except subprocess.TimeoutExpired:
                 timed_out = True
                 proc.kill()

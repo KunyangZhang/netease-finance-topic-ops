@@ -1061,7 +1061,7 @@ function initSettings() {
                 ledger_db: $("#cfg-ledger").value.trim() },
         codex: { command: $("#cfg-codex-cmd").value.trim(),
                  extra_args: $("#cfg-codex-args").value.trim().split(/\s+/).filter(Boolean),
-                 timeout_sec: Number($("#cfg-timeout").value) || 5400,
+                 timeout_sec: Math.max(0, Number($("#cfg-timeout").value) || 0),
                  retry_once: $("#cfg-retry").checked },
         schedule: { cron: $("#cfg-cron").value.trim() },
       };

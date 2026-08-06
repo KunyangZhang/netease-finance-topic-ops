@@ -21,7 +21,7 @@ DEFAULTS = {
         "command": "codex exec",
         "extra_args": [],
         "preflight_command": "",
-        "timeout_sec": 5400,
+        "timeout_sec": 0,
         "retry_once": True,
     },
     "schedule": {"cron": "0 6 * * *"},

@@ -18,7 +18,7 @@
     <h3 style="margin-top:26px;">Codex 调用</h3>
     <div class="form-row"><label>命令</label><input id="cfg-codex-cmd" placeholder="codex exec"></div>
     <div class="form-row"><label>附加参数</label><input id="cfg-codex-args" placeholder="空格分隔，可留空"></div>
-    <div class="form-row"><label>超时（秒）</label><input id="cfg-timeout" type="number"></div>
+    <div class="form-row"><label>超时（秒，0为不限）</label><input id="cfg-timeout" type="number" min="0"></div>
     <div class="form-row"><label>失败自动重试</label>
       <span><label class="chk"><input type="checkbox" id="cfg-retry"> 定时/手动任务失败重试一次</label></span>
     </div>
