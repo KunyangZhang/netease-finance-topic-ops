@@ -118,8 +118,9 @@ def validate_batch(
         companies = list(dict.fromkeys(
             str(company).strip() for company in companies if str(company).strip()
         ))
-        if len(companies) > 5:
-            raise ValueError(f"too many companies for {result_id}")
+        companies_truncated = decision == "include" and len(companies) > 5
+        if companies_truncated:
+            companies = companies[:5]
         if decision == "exclude" and companies:
             raise ValueError(f"exclude record has companies for {result_id}")
         if decision == "include" and (
@@ -142,6 +143,7 @@ def validate_batch(
             "decision": decision,
             "industry": row.get("industry") or None,
             "companies": companies,
+            "companies_truncated": companies_truncated,
             "subject": subject,
             "event_type": event_type if event_type in EVENT_TYPES else None,
             "event_key": event_key or None,
@@ -366,6 +368,7 @@ def execute_review(
         "resumed_from": loaded_from,
         "output_count": len(ordered), "include_count": sum(row["decision"] == "include" for row in ordered),
         "exclude_count": sum(row["decision"] == "exclude" for row in ordered),
+        "company_array_truncations": sum(bool(row.get("companies_truncated")) for row in ordered),
         "request_count": reviewer.request_count, "retry_count": reviewer.retry_count,
         "failed_batches": unresolved_failures, "failure_history": all_failures,
         "missing_ids": missing, "unknown_ids": unknown,

@@ -69,6 +69,13 @@ def args_for(root: Path, **overrides) -> argparse.Namespace:
 
 
 class ReviewRecoveryTests(unittest.TestCase):
+    def test_include_company_array_is_deterministically_truncated(self) -> None:
+        row = included("a")
+        row["companies"] = [f"公司{i}" for i in range(7)]
+        normalized = review.validate_batch([item("a")], [row])[0]
+        self.assertEqual(normalized["companies"], [f"公司{i}" for i in range(5)])
+        self.assertTrue(normalized["companies_truncated"])
+
     def test_default_concurrency_is_fully_opened_to_1000(self) -> None:
         self.assertEqual(review.DEFAULT_CONCURRENCY, 1000)
 
