@@ -471,6 +471,8 @@ def main() -> None:
     parser.add_argument("--max-tokens", type=int, default=6000)
     parser.add_argument("--no-resume", action="store_true")
     args = parser.parse_args()
+    if args.model != "deepseek-v4-flash":
+        parser.error("本生产链固定只允许 deepseek-v4-flash")
     if min(args.grouping_batch_size, args.decision_batch_size, args.concurrency) < 1:
         raise SystemExit("batch sizes and concurrency must be positive")
     api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()

@@ -413,6 +413,8 @@ def main() -> None:
     parser.add_argument("--retries", type=int, default=3)
     parser.add_argument("--max-tokens", type=int, default=8000)
     args = parser.parse_args()
+    if args.model != "deepseek-v4-flash":
+        parser.error("本生产链固定只允许 deepseek-v4-flash")
     if args.stage == "initial":
         run_initial(args)
     else:

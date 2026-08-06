@@ -396,6 +396,8 @@ def main() -> None:
     parser.add_argument("--repair-batch-size", type=int, default=5)
     parser.add_argument("--repair-rounds", type=int, default=3)
     args = parser.parse_args()
+    if args.model != "deepseek-v4-flash":
+        parser.error("本生产链固定只允许 deepseek-v4-flash")
 
     if args.batch_size < 1 or args.concurrency < 1 or args.repair_batch_size < 1 or args.repair_rounds < 0:
         raise SystemExit("batch sizes and concurrency must be positive; repair rounds cannot be negative")
