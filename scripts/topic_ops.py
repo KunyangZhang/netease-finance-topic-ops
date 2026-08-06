@@ -25,6 +25,12 @@ SCORE_LIMITS = {
 }
 FINAL_STATUSES = {"submitted", "approved"}
 CORE_SOURCE_GRADES = {"S", "A", "B"}
+EDITORIAL_STORY_ROUTES = {"A_company", "B_industry_case", "C_newsflash", "D_drop"}
+EDITORIAL_HARD_GATES = {
+    "no_concrete_subject", "outside_consumer_scope", "foreign_without_china_link",
+    "local_or_niche_subject", "pure_macro_or_policy", "no_substantive_consequence",
+    "insufficient_verifiable_facts", "direct_veto", "non_news_content",
+}
 FORBIDDEN_CONTRADICTIONS = {
     "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
     "官方文件中的程序状态不能提前写成最终结论",
@@ -225,6 +231,13 @@ CREATE TABLE IF NOT EXISTS editorial_material_dispositions (
   decision TEXT NOT NULL CHECK(decision IN ('promote','drop')),
   story_route TEXT,
   topic_id TEXT,
+  candidate_group_id TEXT,
+  subject TEXT,
+  event_type TEXT,
+  event_key TEXT,
+  report_period TEXT,
+  hard_gate TEXT,
+  confidence TEXT,
   reason TEXT NOT NULL,
   evaluated_by TEXT NOT NULL,
   evaluated_at TEXT NOT NULL,
@@ -522,6 +535,35 @@ def validate_topic_contradictions(topics: list[dict[str, Any]]) -> None:
         raise ValueError(f"contradictions duplicated across topics: {details}")
 
 
+def validate_grouped_disposition(disposition: dict[str, Any]) -> None:
+    result_id = str(disposition.get("result_id") or "unknown-result")
+    decision = str(disposition.get("decision") or "").strip().lower()
+    route = str(disposition.get("story_route") or "").strip()
+    group_id = str(disposition.get("candidate_group_id") or "").strip()
+    event_type = str(disposition.get("event_type") or "").strip()
+    event_key = str(disposition.get("event_key") or "").strip()
+    report_period = str(disposition.get("report_period") or "").strip()
+    confidence = str(disposition.get("confidence") or "").strip()
+    hard_gate = str(disposition.get("hard_gate") or "").strip()
+    topic_id = str(disposition.get("topic_id") or "").strip()
+    if not group_id or not event_type or not event_key or not report_period:
+        raise ValueError(f"grouped editorial disposition is incomplete: {result_id}")
+    if route not in EDITORIAL_STORY_ROUTES or confidence not in {"high", "medium", "low"}:
+        raise ValueError(f"grouped editorial disposition has invalid route/confidence: {result_id}")
+    if decision == "promote":
+        if route == "D_drop" or hard_gate:
+            raise ValueError(f"promote disposition conflicts with route/hard gate: {result_id}")
+        if not topic_id:
+            raise ValueError(f"promote disposition was not reviewed and linked by Agent: {result_id}")
+    elif decision == "drop":
+        if route != "D_drop" or hard_gate not in EDITORIAL_HARD_GATES or confidence != "high":
+            raise ValueError(f"drop disposition is not a high-confidence hard gate: {result_id}")
+        if topic_id:
+            raise ValueError(f"drop disposition must not link a candidate topic: {result_id}")
+    else:
+        raise ValueError(f"grouped editorial disposition has invalid decision: {result_id}")
+
+
 INVALID_REJECTION_PREFIXES = (
     "历史SQLite及网易公开检索未发现同事实匹配",
     "公众号后台未授权",
@@ -622,6 +664,23 @@ def connect(path: Path) -> sqlite3.Connection:
     review_columns = {row["name"] for row in conn.execute("PRAGMA table_info(material_reviews)")}
     if "companies_json" not in review_columns:
         conn.execute("ALTER TABLE material_reviews ADD COLUMN companies_json TEXT NOT NULL DEFAULT '[]'")
+    disposition_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(editorial_material_dispositions)")
+    }
+    disposition_migrations = {
+        "candidate_group_id": "TEXT",
+        "subject": "TEXT",
+        "event_type": "TEXT",
+        "event_key": "TEXT",
+        "report_period": "TEXT",
+        "hard_gate": "TEXT",
+        "confidence": "TEXT",
+    }
+    for column, declaration in disposition_migrations.items():
+        if column not in disposition_columns:
+            conn.execute(
+                f"ALTER TABLE editorial_material_dispositions ADD COLUMN {column} {declaration}"
+            )
     editorial_columns = {row["name"] for row in conn.execute("PRAGMA table_info(topic_editorial)")}
     editorial_migrations = {
         "article_type": "TEXT",
@@ -761,14 +820,22 @@ def ingest(args: argparse.Namespace) -> None:
                     raise ValueError(f"duplicate editorial disposition: {result_id}")
                 if decision not in {"promote", "drop"} or not reason or not evaluated_by or not evaluated_at:
                     raise ValueError(f"invalid editorial disposition: {result_id}")
+                if getattr(args, "require_grouped_editorial_dispositions", False):
+                    validate_grouped_disposition(disposition)
                 disposition_ids.add(result_id)
                 conn.execute(
                     """INSERT INTO editorial_material_dispositions(
-                         search_date,result_id,decision,story_route,topic_id,reason,evaluated_by,evaluated_at
-                       ) VALUES(?,?,?,?,?,?,?,?)""",
+                         search_date,result_id,decision,story_route,topic_id,candidate_group_id,
+                         subject,event_type,event_key,report_period,hard_gate,confidence,
+                         reason,evaluated_by,evaluated_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         search_day.isoformat(), result_id, decision,
                         disposition.get("story_route"), disposition.get("topic_id"),
+                        disposition.get("candidate_group_id"), disposition.get("subject"),
+                        disposition.get("event_type"), disposition.get("event_key"),
+                        disposition.get("report_period"), disposition.get("hard_gate"),
+                        disposition.get("confidence"),
                         reason, evaluated_by, evaluated_at,
                     ),
                 )
@@ -956,6 +1023,10 @@ def main() -> None:
     ingest_p.add_argument(
         "--require-editorial-dispositions", action="store_true",
         help="Require one promote/drop editorial disposition for every DeepSeek include result",
+    )
+    ingest_p.add_argument(
+        "--require-grouped-editorial-dispositions", action="store_true",
+        help="Require DeepSeek group metadata, hard-gated drops, and Agent-linked promotes",
     )
     export_p = sub.add_parser("export")
     export_p.add_argument("--db", required=True)

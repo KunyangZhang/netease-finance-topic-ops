@@ -1,13 +1,13 @@
 ---
 name: netease-finance-topic-ops
-description: 运行网易财经消费行业每日选题固定生产链：无模型并发采集十二个指定财经新闻来源，使用 DeepSeek 逐条语义审核，再由 agent 完成价值分流、高潜候选、定向补证、网易查重和至少2题决策，生成 SQLite、Excel、Word 和网页，并以 DeepSeek初改、Codex范例复审、DeepSeek第二版直接定稿完成写作质量闭环。用于今日选题、财经选题、快讯/深度选题、选题台账、Word报送、范例对比改稿、网页交付、历史查重或部署该流程。
+description: 运行网易财经消费行业每日选题固定生产链：无模型并发采集十二个指定财经新闻来源，使用 DeepSeek 逐条语义审核、归并候选资料组并并发完成价值预分流，再由 agent 只复核 promote 候选、补证、查重和完成至少2题决策，生成 SQLite、Excel、Word 和网页，并以 DeepSeek初改、Codex范例复审、DeepSeek第二版直接定稿完成写作质量闭环。用于今日选题、财经选题、快讯/深度选题、选题台账、Word报送、范例对比改稿、网页交付、历史查重或部署该流程。
 ---
 
 # 网易财经选题运营
 
 每日选题生产任务只运行这一条生产链，不扩源、不跳步、不在生产任务中修改脚本：
 
-`固定十二源采集 -> DeepSeek语义审核 -> A/B/C/D价值分流 -> 高潜候选 -> 定向补证 -> 网易查重 -> 选出至少2题且不设上限 -> SQLite/Excel/Word -> DeepSeek初改 -> Codex范例复审 -> DeepSeek终改 -> 完整性验证 -> 网页匹配`
+`固定十二源采集 -> DeepSeek语义审核 -> DeepSeek主体/事件/报告期归组 -> DeepSeek组级A/B/C/D预分流 -> agent只复核promote候选 -> 定向补证 -> 网易查重 -> 选出至少2题且不设上限 -> SQLite/Excel/Word -> DeepSeek初改 -> Codex范例复审 -> DeepSeek终改 -> 完整性验证 -> 网页匹配`
 
 ## 任务模式边界
 
@@ -24,8 +24,8 @@ description: 运行网易财经消费行业每日选题固定生产链：无模�
 - 把采集、审核、编辑判断和文件生成分开。确定性阶段只运行固定脚本。
 - 原始池只包含界面新闻、澎湃新闻、虎嗅、36氪、腾讯新闻、同花顺财经、新京报财经、第一财经、每日经济新闻、凤凰财经、央视财经和新浪财经。不得加入IT之家或其他平台，不使用Web Search扩充原始池。Web Search只在高潜候选形成后用于定位一手资料、权威原创报道和必要的交叉验证来源。
 - 采集阶段不调用大语言模型，不按关键词、行业或标题删除新闻；只做时间过滤、字段规范化和URL去重。
-- DeepSeek只做逐条语义审核，不做最终选题和写作。agent不得预筛或改写DeepSeek结论。
-- agent只在语义审核和来源门槛通过后做价值判断、补证、查重和编辑内容。
+- DeepSeek先做逐条宽口径语义审核，再按主体、事件和报告期归并`include`资料组，并使用与原agent相同的价值门槛并发生成组级`promote/drop`预分流；DeepSeek不做最终报送和写作。agent不得预筛或改写逐条`include/exclude`结论。
+- `drop`只允许明确、高置信硬门槛；任何不确定、材料可能互补或C类可能成立的组一律`promote`。agent只复核`promote`候选组，不逐条复核`drop`，随后完成补证、查重、最终状态和编辑内容。
 - Word、Excel、SQLite、验证和网页由确定性脚本生成。0条也必须生成Word和完整台账。报送题确定后必须一题一子agent：有几条报送题就创建几个独立子agent。每个子agent只处理一题，独立完成最终判断、写作、Codex复审和两轮DeepSeek对话；主agent通常只负责分发、完整性检查、结构化合并和确定性文件生成。
 - 生产运行不得创建或修改采集器、审核器、入库器、生成器、验证器和Skill规则。发现代码问题时终止生产任务，另开维护任务。
 - DeepSeek和腾讯新闻凭证只从本机安全配置读取，不写入仓库、日志、命令参数或产物。
@@ -107,9 +107,29 @@ DeepSeek审核是宽口径材料筛选，不是最终报送裁决。只要资料
 
 DeepSeek审核文件同时输出公司统计。网站“热点排行”按本日、自然周或自然月读取所有`include`记录，只使用DeepSeek返回的公司数组，跨日按原始`result_id`去重；不得从标题、摘要或关键词规则补猜公司。
 
-## 4. 价值分流与稿件形态
+## 4. DeepSeek并发归组与价值预分流
 
-agent读取全部`include`结果，先执行价值门槛，再决定稿件形态。每条`include`必须写入`editorial_material_dispositions`，不得只记录高潜候选：
+语义审核通过后，必须运行固定归组与预分流脚本，不得由agent串行逐条生成去向：
+
+```bash
+sh scripts/run_deepseek_editorial_groups.sh \
+  --raw-input "$RUN_DIR/raw-materials.json" \
+  --review-input "$RUN_DIR/deepseek-material-reviews.json" \
+  --groups-output "$RUN_DIR/deepseek-editorial-groups.json" \
+  --grouping-audit "$RUN_DIR/deepseek-editorial-grouping-audit.json" \
+  --dispositions-output "$RUN_DIR/deepseek-editorial-dispositions.json" \
+  --disposition-audit "$RUN_DIR/deepseek-editorial-disposition-audit.json" \
+  --topic-samples "${TOPIC_SAMPLES:-}" \
+  --grouping-batch-size 15 \
+  --decision-batch-size 6 \
+  --concurrency 1000 \
+  --timeout 180 \
+  --retries 3
+```
+
+第一阶段由DeepSeek为每条`include`标准化`subject`、`event_type`、`event_key`和`report_period`，脚本据此生成稳定`candidate_group_id`，把同主体、同事件、同报告期的跨来源资料归为一组。第二阶段将`selection-value-gate.md`、`article-classification.md`、`editorial-rules.md`、`topic-selection-guidance.md`、`source-reliability.md`和`editorial-working-prompt.md`原文实际放入DeepSeek组级判断上下文；不得另写一套替代规则。启用的选题通过样本只学习判断方式，不复制事实。
+
+每个组综合全部资料执行原价值门槛和A/B/C/D分流：
 
 - 不生成没有明确具体企业或品牌作为核心主体的纯政策、宏观或行业泛论选题；政策只能作为具体企业事件的背景、原因或影响依据。
 - 每日正式选题以消费领域为主，报送主体必须是全国性知名企业、大众熟知品牌或拥有广泛消费者认知的平台。地方性、小众、专业圈层内才知名或公众认知很弱的企业，即使材料完整也不得进入报送题；不得用小众企业凑数量。是否知名应综合品牌消费者覆盖、全国渠道或用户规模、行业地位和持续公共关注判断，不以是否上市作为唯一标准。
@@ -121,11 +141,15 @@ agent读取全部`include`结果，先执行价值门槛，再决定稿件形态
 - `C_newsflash`：事实明确、时效强，适合资讯小稿。
 - `D_drop`：价值或证据不足，保留记录但不生成正文。
 
-逐条记录固定包含`result_id`、`decision=promote|drop`、具体`reason`、`story_route`、关联`topic_id`、`evaluated_by`和`evaluated_at`。进入高潜候选用`promote`；未进入候选用`drop`并说明价值、证据、时效、重复或范围原因。全部DeepSeek `include`必须恰有一条编辑去向记录。
+`drop`只允许`no_concrete_subject`、`outside_consumer_scope`、`foreign_without_china_link`、`local_or_niche_subject`、`pure_macro_or_policy`、`no_substantive_consequence`、`insufficient_verifiable_facts`、`direct_veto`或`non_news_content`之一，并且`confidence=high`；模型不确定、组内资料可能互补、主体边界不清或C类可能成立时必须`promote`。不得因已有报道、三日内无新增事实、官网打不开、S级原文不足或只能做C类而`drop`。
+
+逐条回填记录固定包含`result_id`、`decision=promote|drop`、具体`reason`、`story_route`、`candidate_group_id`、`subject`、`event_type`、`event_key`、`report_period`、`hard_gate`、`confidence`、关联`topic_id`、`evaluated_by`和`evaluated_at`。全部DeepSeek `include`必须恰有一条编辑去向记录。预分流时`topic_id`为空；只有agent复核`promote`组后由确定性组装脚本回填。
 
 A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定为资讯小稿。不得为凑题升级类别。
 
-## 5. 高潜候选
+## 5. Agent只复核promote并形成高潜候选
+
+agent只读取`deepseek-editorial-dispositions.json`中的`promote`组，不逐条复核或重写`drop`。对每个`promote`组综合组内全部资料重新确认主体知名度、消费范围、A/B/C路由和候选价值；允许多个组归并为同一候选，但每个`promote`组必须且只能关联一个候选题，包括最终因补证、查重或价值判断被标为`rejected/duplicate`的候选。agent输出的每个题目必须列出`candidate_group_ids`，不得直接修改组内每条disposition。
 
 每个候选整理为：
 
@@ -133,7 +157,7 @@ A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定�
 
 其中“主体”必须落到可核验的具体企业或品牌，不得用政策、行业或宏观概念代替。外国企业的最新事件、最强数字和核心问题必须优先对应中国区业务，全球数据只能作为比较背景。
 
-高潜候选只保留消费领域的全国性知名企业、大众熟知品牌或广泛使用的平台，并优先选择有可证实对比、反差或矛盾的题。完成全部`include`材料判断，不得在找到少数几题后提前停止；知名主体且事实可信、具备清晰新闻点或可证实张力的，原则上先进入高潜候选和补证，不因暂时只能做C类小稿而提前淘汰。
+高潜候选只保留消费领域的全国性知名企业、大众熟知品牌或广泛使用的平台，并优先选择有可证实对比、反差或矛盾的题。完成全部`promote`组判断，不得在找到少数几题后提前停止；知名主体且事实可信、具备清晰新闻点或可证实张力的，原则上先进入高潜候选和补证，不因暂时只能做C类小稿而提前淘汰。
 
 每个选题必须建立数据分析链条。先确认核心结论需要回答哪些问题：数字相对历史是改善还是恶化、相对同行处于什么水平、金额对公司是否重大、战略投入是否取得回报、经营改善是否得到利润和现金流支持、最坏情景能否承受、变化属于短期波动还是结构性趋势。只要核心结论依赖其中任一问题，就不得只引用单期、孤立或公告披露数据。
 
@@ -185,12 +209,19 @@ A/B类按证据和研究需求选择资讯中深度或深度稿件；C类固定�
 
 ## 9. 生成SQLite、Excel和闭环输入
 
-将搜索、审核、候选和来源组装为`$RUN_DIR/delivery/candidates.json`，字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
+agent先将复核后的候选写入`$DELIVERY/agent-topics.json`，每题保留所处理的`candidate_group_ids`。再用确定性脚本把DeepSeek逐条去向合并进`$RUN_DIR/delivery/candidates.json`并自动回填所有`promote`资料的`topic_id`；任何未被agent处理的`promote`组都会让组装失败。字段遵守`references/ledger-schema.md`。沿用现有历史SQLite，不新建空白历史库。
 
 ```bash
 DELIVERY="$RUN_DIR/delivery"
+python scripts/assemble_delivery_input.py \
+  --raw "$RUN_DIR/raw-materials.json" \
+  --reviews "$RUN_DIR/deepseek-material-reviews.json" \
+  --dispositions "$RUN_DIR/deepseek-editorial-dispositions.json" \
+  --topics "$DELIVERY/agent-topics.json" \
+  --output "$DELIVERY/candidates.json"
 python scripts/topic_ops.py ingest \
   --require-editorial-dispositions \
+  --require-grouped-editorial-dispositions \
   --db "$DELIVERY/topic-ledger.sqlite" \
   --input "$DELIVERY/candidates.json" \
   --output "$DELIVERY/processed-topics.json"
@@ -233,7 +264,7 @@ python scripts/validate_outputs.py \
   --web-dir "$RUN_DIR"
 ```
 
-检查SQLite关系、十二源采集记录、原始池和审核ID全集、语义合格池、来源配额、可信核心来源、网易查重状态、Excel四张表、Word格式与引用、网页链接和交付文件一致性。来源`limited/incomplete`进入`warnings`而非`failures`，不影响`complete: true`。只有其他验证结果`complete: true`且`failures`为空，任务才算成功；生成了文件但存在其他验证失败时必须报告失败。
+检查SQLite关系、十二源采集记录、原始池和审核ID全集、语义合格池、DeepSeek归组与组级预分流全集、全部drop高置信硬门槛、全部promote组的Agent候选关联、来源配额、可信核心来源、网易查重状态、Excel四张表、Word格式与引用、网页链接和交付文件一致性。来源`limited/incomplete`进入`warnings`而非`failures`，不影响`complete: true`。只有其他验证结果`complete: true`且`failures`为空，任务才算成功；生成了文件但存在其他验证失败时必须报告失败。
 
 交付时报告搜索截止时间、各来源窗口、十二源数量、原始去重数、DeepSeek纳入/排除数、高潜候选数、补证情况、查重限制、最终题数、质量闭环状态、SQLite/Excel/Word/网页路径和验证结果。
 

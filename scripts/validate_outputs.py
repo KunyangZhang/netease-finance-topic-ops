@@ -33,6 +33,11 @@ FORBIDDEN_CONTRADICTIONS = {
     "现有资料能证明事件和直接后果，但仍需拆分形成机制与持续性",
     "官方文件中的程序状态不能提前写成最终结论",
 }
+EDITORIAL_HARD_GATES = {
+    "no_concrete_subject", "outside_consumer_scope", "foreign_without_china_link",
+    "local_or_niche_subject", "pure_macro_or_policy", "no_substantive_consequence",
+    "insufficient_verifiable_facts", "direct_veto", "non_news_content",
+}
 
 
 def validate_contradictions(rows) -> list[str]:
@@ -99,6 +104,72 @@ def validate_db(path: Path) -> dict:
         str(channel) for channel, status in search_rows
         if str(channel) in REQUIRED_COLLECTION_SOURCES and str(status).lower() in {"error", "incomplete", "unavailable"}
     ]
+    include_count = conn.execute(
+        "SELECT COUNT(*) FROM material_reviews WHERE search_date=? AND decision='include'",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0
+    disposition_count = conn.execute(
+        "SELECT COUNT(*) FROM editorial_material_dispositions WHERE search_date=?",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0
+    disposition_columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(editorial_material_dispositions)")
+    }
+    grouped_mode = "candidate_group_id" in disposition_columns and bool(conn.execute(
+        "SELECT COUNT(*) FROM editorial_material_dispositions WHERE search_date=? AND candidate_group_id IS NOT NULL",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0)
+    grouped_violations: list[str] = []
+    if include_count != disposition_count:
+        grouped_violations.append(
+            f"include与编辑去向数量不一致:{include_count}/{disposition_count}"
+        )
+    if grouped_mode:
+        incomplete_grouped = conn.execute(
+            """SELECT COUNT(*) FROM editorial_material_dispositions
+               WHERE search_date=? AND (
+                 candidate_group_id IS NULL OR candidate_group_id='' OR
+                 event_type IS NULL OR event_type='' OR event_key IS NULL OR event_key='' OR
+                 report_period IS NULL OR report_period='' OR confidence NOT IN ('high','medium','low')
+               )""",
+            (report_date,),
+        ).fetchone()[0]
+        invalid_drops = conn.execute(
+            """SELECT COUNT(*) FROM editorial_material_dispositions
+               WHERE search_date=? AND decision='drop' AND (
+                 COALESCE(story_route,'')!='D_drop' OR COALESCE(confidence,'')!='high' OR
+                 COALESCE(hard_gate,'') NOT IN ({}) OR
+                 topic_id IS NOT NULL
+               )""".format(",".join("?" for _ in EDITORIAL_HARD_GATES)),
+            (report_date, *sorted(EDITORIAL_HARD_GATES)),
+        ).fetchone()[0]
+        invalid_promotes = conn.execute(
+            """SELECT COUNT(*) FROM editorial_material_dispositions d
+               LEFT JOIN topics t ON t.topic_id=d.topic_id
+               WHERE d.search_date=? AND d.decision='promote' AND (
+                 COALESCE(d.story_route,'') NOT IN ('A_company','B_industry_case','C_newsflash') OR
+                 COALESCE(d.hard_gate,'')!='' OR d.topic_id IS NULL OR t.topic_id IS NULL
+               )""",
+            (report_date,),
+        ).fetchone()[0]
+        inconsistent_groups = conn.execute(
+            """SELECT COUNT(*) FROM (
+                 SELECT candidate_group_id
+                 FROM editorial_material_dispositions WHERE search_date=?
+                 GROUP BY candidate_group_id
+                 HAVING COUNT(DISTINCT decision || '|' || COALESCE(story_route,'') || '|' ||
+                   COALESCE(topic_id,'') || '|' || COALESCE(hard_gate,'')) > 1
+               )""",
+            (report_date,),
+        ).fetchone()[0]
+        if incomplete_grouped:
+            grouped_violations.append(f"分组元数据不完整:{incomplete_grouped}")
+        if invalid_drops:
+            grouped_violations.append(f"drop不是高置信硬门槛:{invalid_drops}")
+        if invalid_promotes:
+            grouped_violations.append(f"promote未完成Agent候选关联:{invalid_promotes}")
+        if inconsistent_groups:
+            grouped_violations.append(f"同组去向不一致:{inconsistent_groups}")
     s_material_count = conn.execute(
         "SELECT COUNT(*) FROM search_materials WHERE in_window=1 AND upper(grade)='S' AND search_date=?",
         (report_date,),
@@ -225,6 +296,7 @@ def validate_db(path: Path) -> dict:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
     if missing_sources:
         failures.append(f"固定十二源未全部执行：{', '.join(missing_sources)}")
+    failures.extend(grouped_violations)
     warnings = []
     if incomplete_sources:
         warnings.append(f"固定十二源覆盖受限：{', '.join(sorted(set(incomplete_sources)))}")
@@ -241,6 +313,10 @@ def validate_db(path: Path) -> dict:
         "s_grade_evidence": s_evidence_count,
         "citable_evidence": citable_evidence_count,
         "final_without_citable": final_without_citable,
+        "included_material_reviews": include_count,
+        "editorial_dispositions": disposition_count,
+        "grouped_editorial_mode": grouped_mode,
+        "grouped_editorial_violations": grouped_violations,
         "coverage_violations": coverage_violations,
         "contradiction_violations": contradiction_violations,
         "warnings": warnings,
@@ -371,6 +447,39 @@ def validate_web(path: Path, docx: Path, xlsx: Path, db: Path) -> dict:
     return {"complete": True, "index": str(index), "audit": str(audit), "delivery_links": expected}
 
 
+def validate_editorial_group_artifacts(path: Path, required: bool) -> dict:
+    if not required:
+        return {"complete": True, "mode": "legacy", "files": {}}
+    names = {
+        "groups": "deepseek-editorial-groups.json",
+        "grouping_audit": "deepseek-editorial-grouping-audit.json",
+        "dispositions": "deepseek-editorial-dispositions.json",
+        "disposition_audit": "deepseek-editorial-disposition-audit.json",
+    }
+    files = {key: path / name for key, name in names.items()}
+    missing = [str(file) for file in files.values() if not file.is_file()]
+    if missing:
+        raise ValueError(f"DeepSeek editorial grouping artifacts are missing: {missing}")
+    groups = json.loads(files["groups"].read_text(encoding="utf-8"))
+    dispositions = json.loads(files["dispositions"].read_text(encoding="utf-8"))
+    audit = json.loads(files["disposition_audit"].read_text(encoding="utf-8"))
+    material_grouping = groups.get("material_grouping") or []
+    disposition_rows = dispositions.get("editorial_material_dispositions") or []
+    if len(material_grouping) != len(disposition_rows):
+        raise ValueError("DeepSeek editorial grouping and disposition counts do not match")
+    if audit.get("all_drop_decisions_are_high_confidence_hard_gates") is not True:
+        raise ValueError("DeepSeek editorial drop audit did not pass")
+    if audit.get("agent_review_scope") != "promote_groups_only":
+        raise ValueError("DeepSeek editorial audit has an unexpected Agent review scope")
+    return {
+        "complete": True,
+        "mode": "grouped",
+        "grouped_materials": len(material_grouping),
+        "candidate_groups": len(groups.get("candidate_groups") or []),
+        "files": {key: str(file) for key, file in files.items()},
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
@@ -385,6 +494,9 @@ def main() -> None:
         "xlsx": validate_xlsx(xlsx),
         "docx": validate_docx(docx, expected_topics=sqlite_result["final"]),
         "web": validate_web(Path(args.web_dir), docx, xlsx, db),
+        "editorial_grouping": validate_editorial_group_artifacts(
+            Path(args.web_dir), required=sqlite_result["grouped_editorial_mode"]
+        ),
     }
     result["failures"] = list(result["sqlite"].get("failures", []))
     result["complete"] = not result["failures"] and all(

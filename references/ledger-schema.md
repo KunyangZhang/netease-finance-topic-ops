@@ -8,7 +8,7 @@
 4. `配置与词表`：行业、状态、来源等级、评分权重和否决项。
 
 SQLite另保存逐条搜索资料；搜索日志只记录查询批次，不能替代资料明细。
-`editorial_material_dispositions`逐条保存每个DeepSeek `include`进入编辑阶段后的去向，`decision`仅允许`promote`或`drop`；必须记录具体理由、A/B/C/D路由、关联候选题、评估者和时间。每个`include`恰有一条记录，禁止只保存高潜候选而让其余资料无声消失。
+`editorial_material_dispositions`逐条保存每个DeepSeek `include`经主体、事件和报告期归组后的去向，`decision`仅允许`promote`或`drop`；必须记录具体理由、A/B/C/D路由、`candidate_group_id`、标准主体、事件类型、事件键、报告期、硬门槛、置信度、关联候选题、评估者和时间。每个`include`恰有一条记录。`drop`必须是DeepSeek判定的高置信硬门槛且不关联候选题；agent只复核`promote`组，每个`promote`组必须通过候选的`candidate_group_ids`确定性回填同一`topic_id`，禁止逐条手工改写或留下未复核组。
 
 ## 关键字段
 

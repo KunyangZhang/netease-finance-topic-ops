@@ -9,7 +9,9 @@ import unittest
 from pathlib import Path
 
 import collect_named_sources as collector
-from validate_outputs import validate_contradictions, validate_web
+from validate_outputs import (
+    validate_contradictions, validate_editorial_group_artifacts, validate_web,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,10 +32,26 @@ class ProductionContractTests(unittest.TestCase):
         text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("固定十二源采集", text)
         self.assertIn("DeepSeek语义审核", text)
+        self.assertIn("DeepSeek主体/事件/报告期归组", text)
+        self.assertIn("agent只复核promote候选", text)
         self.assertIn("DeepSeek初改 -> Codex范例复审 -> DeepSeek终改", text)
         self.assertIn("references/final-quality-loop.md", text)
         self.assertNotIn("2至3个递进矛盾", text)
         self.assertNotIn("test_named_sources.py", text)
+
+    def test_grouped_editorial_triage_uses_original_agent_rules_and_hard_gated_drops(self) -> None:
+        script = (ROOT / "scripts" / "review_editorial_groups_with_deepseek.py").read_text(encoding="utf-8")
+        assembler = (ROOT / "scripts" / "assemble_delivery_input.py").read_text(encoding="utf-8")
+        ingest = (ROOT / "scripts" / "topic_ops.py").read_text(encoding="utf-8")
+        for name in (
+            "selection-value-gate.md", "article-classification.md", "editorial-rules.md",
+            "topic-selection-guidance.md", "source-reliability.md", "editorial-working-prompt.md",
+        ):
+            self.assertIn(name, script)
+        self.assertIn("Agent后续只复核promote", script)
+        self.assertIn("confidence != \"high\"", script)
+        self.assertIn("promote groups were not reviewed by Agent", assembler)
+        self.assertIn("--require-grouped-editorial-dispositions", ingest)
 
     def test_editorial_prompt_uses_evidence_driven_length_and_structure(self) -> None:
         text = (ROOT / "references" / "editorial-working-prompt.md").read_text(encoding="utf-8")
@@ -101,6 +119,25 @@ class ProductionContractTests(unittest.TestCase):
             )
             (root / "audit.html").write_text("固定十二源审计", encoding="utf-8")
             self.assertTrue(validate_web(root, docx, xlsx, db)["complete"])
+
+    def test_grouped_editorial_artifacts_require_hard_gate_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "deepseek-editorial-groups.json").write_text(json.dumps({
+                "material_grouping": [{"result_id": "r1"}],
+                "candidate_groups": [{"candidate_group_id": "g1"}],
+            }), encoding="utf-8")
+            (root / "deepseek-editorial-grouping-audit.json").write_text("{}", encoding="utf-8")
+            (root / "deepseek-editorial-dispositions.json").write_text(json.dumps({
+                "editorial_material_dispositions": [{"result_id": "r1"}],
+            }), encoding="utf-8")
+            (root / "deepseek-editorial-disposition-audit.json").write_text(json.dumps({
+                "all_drop_decisions_are_high_confidence_hard_gates": True,
+                "agent_review_scope": "promote_groups_only",
+            }), encoding="utf-8")
+            result = validate_editorial_group_artifacts(root, required=True)
+            self.assertTrue(result["complete"])
+            self.assertEqual(result["candidate_groups"], 1)
 
     def test_validation_accepts_trusted_citable_sources_without_an_official_page(self) -> None:
         source = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")

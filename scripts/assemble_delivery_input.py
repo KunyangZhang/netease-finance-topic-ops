@@ -12,6 +12,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", required=True)
     parser.add_argument("--reviews", required=True)
+    parser.add_argument("--dispositions")
     parser.add_argument("--topics", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
@@ -19,11 +20,54 @@ def main() -> None:
     raw = json.loads(Path(args.raw).read_text(encoding="utf-8"))
     reviews = json.loads(Path(args.reviews).read_text(encoding="utf-8"))
     topics = json.loads(Path(args.topics).read_text(encoding="utf-8"))
+    dispositions_payload = (
+        json.loads(Path(args.dispositions).read_text(encoding="utf-8"))
+        if args.dispositions else {}
+    )
+    dispositions = dispositions_payload.get("editorial_material_dispositions", [])
+    group_to_topic: dict[str, str] = {}
+    for topic in topics.get("topics", []):
+        topic_id = str(topic.get("topic_id") or "").strip()
+        group_ids = topic.get("candidate_group_ids")
+        if not isinstance(group_ids, list):
+            single = str(topic.get("candidate_group_id") or "").strip()
+            group_ids = [single] if single else []
+        for raw_group_id in group_ids:
+            group_id = str(raw_group_id or "").strip()
+            if not group_id:
+                continue
+            previous = group_to_topic.get(group_id)
+            if previous and previous != topic_id:
+                raise ValueError(
+                    f"candidate group is linked to multiple topics: {group_id}"
+                )
+            group_to_topic[group_id] = topic_id
+
+    missing_promote_groups: set[str] = set()
+    linked_dispositions = []
+    for disposition in dispositions:
+        row = dict(disposition)
+        group_id = str(row.get("candidate_group_id") or "").strip()
+        if row.get("decision") == "promote":
+            topic_id = group_to_topic.get(group_id)
+            if not topic_id:
+                missing_promote_groups.add(group_id or "(missing-group-id)")
+            else:
+                row["topic_id"] = topic_id
+        else:
+            row["topic_id"] = None
+        linked_dispositions.append(row)
+    if missing_promote_groups:
+        raise ValueError(
+            "promote groups were not reviewed by Agent: "
+            + ", ".join(sorted(missing_promote_groups))
+        )
     payload = {
         "run": raw.get("run", {}),
         "searches": raw.get("searches", []),
         "raw_materials": raw.get("raw_materials", []),
         "material_reviews": reviews.get("reviews", []),
+        "editorial_material_dispositions": linked_dispositions,
         "topics": topics.get("topics", []),
         "candidate_audit": topics.get("candidate_audit", {}),
     }
@@ -33,6 +77,7 @@ def main() -> None:
     print(json.dumps({
         "raw_materials": len(payload["raw_materials"]),
         "material_reviews": len(payload["material_reviews"]),
+        "editorial_material_dispositions": len(payload["editorial_material_dispositions"]),
         "topics": len(payload["topics"]),
         "output": str(output.resolve()),
     }, ensure_ascii=False))

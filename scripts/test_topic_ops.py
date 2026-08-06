@@ -10,6 +10,26 @@ import topic_ops
 
 
 class GateTests(unittest.TestCase):
+    def test_grouped_dispositions_only_require_agent_review_for_promotes(self) -> None:
+        promoted = {
+            "result_id": "r1", "decision": "promote", "story_route": "C_newsflash",
+            "topic_id": "2026-08-06-test", "candidate_group_id": "group-1",
+            "subject": "测试品牌", "event_type": "regulatory", "event_key": "监管立案",
+            "report_period": "2026-08-06", "hard_gate": "", "confidence": "medium",
+        }
+        topic_ops.validate_grouped_disposition(promoted)
+        dropped = {
+            "result_id": "r2", "decision": "drop", "story_route": "D_drop",
+            "topic_id": None, "candidate_group_id": "group-2", "subject": "",
+            "event_type": "other", "event_key": "行业泛论", "report_period": "unspecified",
+            "hard_gate": "no_concrete_subject", "confidence": "high",
+        }
+        topic_ops.validate_grouped_disposition(dropped)
+        with self.assertRaisesRegex(ValueError, "not reviewed and linked by Agent"):
+            topic_ops.validate_grouped_disposition({**promoted, "topic_id": None})
+        with self.assertRaisesRegex(ValueError, "high-confidence hard gate"):
+            topic_ops.validate_grouped_disposition({**dropped, "confidence": "medium"})
+
     def test_rejected_topic_requires_a_specific_current_reason(self) -> None:
         with self.assertRaisesRegex(ValueError, "missing topic-specific rejection reason"):
             topic_ops.outcome_decision_reason({"topic_id": "t1"}, "rejected")
