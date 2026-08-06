@@ -62,7 +62,7 @@ def args_for(**overrides) -> argparse.Namespace:
 
 class EditorialGroupTests(unittest.TestCase):
     def test_group_triage_uses_conservative_default_concurrency(self) -> None:
-        self.assertEqual(editorial.DEFAULT_CONCURRENCY, 10)
+        self.assertEqual(editorial.DEFAULT_CONCURRENCY, 30)
 
     def test_grouping_uses_fields_from_first_semantic_review(self) -> None:
         items = [{

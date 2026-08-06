@@ -51,7 +51,7 @@ class ProductionContractTests(unittest.TestCase):
             self.assertIn(name, script)
         self.assertIn("Agent后续只复核promote", script)
         self.assertIn("build_grouping_from_semantic_reviews", script)
-        self.assertIn("DEFAULT_CONCURRENCY = 10", script)
+        self.assertIn("DEFAULT_CONCURRENCY = 30", script)
         self.assertIn("confidence != \"high\"", script)
         self.assertIn('{"submitted", "approved"}', assembler)
         self.assertIn('"Agent editorial confirmation"', assembler)

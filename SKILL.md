@@ -123,12 +123,12 @@ sh scripts/run_deepseek_editorial_groups.sh \
   --topic-samples "${TOPIC_SAMPLES:-}" \
   --grouping-batch-size 15 \
   --decision-batch-size 6 \
-  --concurrency 10 \
+  --concurrency 30 \
   --timeout 180 \
   --retries 3
 ```
 
-第一次逐条审核同时输出`subject`、`event_type`、`event_key`和`report_period`；Python据此生成稳定`candidate_group_id`，把同主体、同事件、同报告期的跨来源资料归为一组。此阶段不再发起第二次逐条DeepSeek请求。随后将原Agent规则文件原文实际放入DeepSeek组级判断上下文；组级连接超时只重试原批次并从检查点继续，禁止用`--no-resume`反复重做已成功批次。
+第一次逐条审核同时输出`subject`、`event_type`、`event_key`和`report_period`；Python据此生成稳定`candidate_group_id`，把同主体、同事件、同报告期的跨来源资料归为一组。此阶段不再发起第二次逐条DeepSeek请求。随后将原Agent规则文件原文实际放入DeepSeek组级判断上下文；组级默认并发30，连接超时只重试原批次并从检查点继续，禁止用`--no-resume`反复重做已成功批次。
 
 每个组综合全部资料执行原价值门槛和A/B/C/D分流：
 

@@ -24,7 +24,7 @@ import requests
 
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
-DEFAULT_CONCURRENCY = 10
+DEFAULT_CONCURRENCY = 30
 SCHEMA_VERSION = 1
 EVENT_TYPES = {
     "earnings", "sales", "product_launch", "price_change", "channel_change",
