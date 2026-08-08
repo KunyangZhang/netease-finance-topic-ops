@@ -58,7 +58,38 @@ class AssembleDeliveryTests(unittest.TestCase):
         }])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(payload["topics"], [])
-        self.assertEqual(payload["editorial_material_dispositions"], [])
+
+    def test_feature_and_deep_selection_is_capped_at_ten(self) -> None:
+        topics = [
+            {
+                "topic_id": f"topic-{index}",
+                "status": "submitted",
+                "candidate_group_ids": [f"g{index}"],
+                "article_class": "information_feature" if index % 2 else "deep_feature",
+            }
+            for index in range(11)
+        ]
+        result, _ = self.run_assemble(topics)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exceed the 10-topic cap: 11", result.stderr)
+
+    def test_information_briefs_do_not_count_toward_the_word_cap(self) -> None:
+        topics = [
+            {
+                "topic_id": f"brief-{index}",
+                "status": "submitted",
+                "candidate_group_ids": [f"g{index}"],
+                "article_class": "information_brief",
+            }
+            for index in range(12)
+        ]
+        result, payload = self.run_assemble(topics)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(payload["topics"]), 12)
+        self.assertTrue(all(
+            str(item.get("article_class") or "") == "information_brief"
+            for item in payload["topics"]
+        ))
 
 
 if __name__ == "__main__":

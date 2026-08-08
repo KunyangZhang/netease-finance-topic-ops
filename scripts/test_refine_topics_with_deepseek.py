@@ -63,9 +63,13 @@ class QualityValidationTests(unittest.TestCase):
         self.assertIn("完整、不断裂的主线", initial)
         self.assertIn("不要求凑齐，不限定顺序和数量", initial)
         self.assertIn('"contradictions"', initial)
+        self.assertIn("核心数据必须极精简罗列", initial)
+        self.assertIn("最少充分数据 + 直接意义", initial)
+        self.assertIn("不得删除必要的时间、主体、指标及可比口径", initial)
         self.assertIn("完整主线", final)
         self.assertIn("不机械套用固定板块", final)
         self.assertIn("不得保留通用占位句", final)
+        self.assertIn("核心数据必须以“短结论：最少充分数据 + 直接意义”", final)
 
     def test_accepts_short_sourced_revision(self) -> None:
         original = topic()

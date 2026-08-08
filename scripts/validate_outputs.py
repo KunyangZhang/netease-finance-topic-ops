@@ -24,6 +24,10 @@ ARTICLE_CLASSES = {
     "information_brief": ("资讯-小稿件", "1-2小时", "围绕主线按需组织"),
     "deep_feature": ("深度稿件", "约1周", "围绕主线按需组织"),
 }
+# Word 只收录资讯-中深度/深度资讯与深度稿件，最多 10 篇；资讯-小稿件只进前端。
+WORD_ARTICLE_CLASSES = {"information_feature", "deep_feature"}
+WORD_CLASS_LABELS = {"资讯-中深度/深度资讯", "深度稿件"}
+WORD_MAX_TOPICS = 10
 REQUIRED_COLLECTION_SOURCES = (
     "界面新闻", "澎湃新闻", "虎嗅", "36氪", "腾讯新闻 CLI", "同花顺财经",
     "新京报财经", "第一财经", "每日经济新闻", "凤凰财经", "央视财经", "新浪财经",
@@ -81,6 +85,12 @@ def validate_db(path: Path) -> dict:
     ).fetchone()[0]
     final_count = conn.execute(
         "SELECT COUNT(*) FROM topics WHERE status IN ('submitted','approved') AND discovered_date=?",
+        (report_date,),
+    ).fetchone()[0] if report_date else 0
+    word_eligible = conn.execute(
+        """SELECT COUNT(*) FROM topics t JOIN topic_editorial e ON e.topic_id=t.topic_id
+           WHERE t.status IN ('submitted','approved') AND t.discovered_date=?
+             AND e.article_class IN ('information_feature','deep_feature')""",
         (report_date,),
     ).fetchone()[0] if report_date else 0
     contradiction_rows = conn.execute(
@@ -288,6 +298,8 @@ def validate_db(path: Path) -> dict:
         failures.append(f"三天内去重资料不足100条：{material_count}条")
     if missing_sources:
         failures.append(f"固定十二源未全部执行：{', '.join(missing_sources)}")
+    if word_eligible > WORD_MAX_TOPICS:
+        failures.append(f"资讯-中深度/深度资讯与深度稿件超过{WORD_MAX_TOPICS}篇选入上限：{word_eligible}篇")
     failures.extend(grouped_violations)
     warnings = []
     if incomplete_sources:
@@ -297,6 +309,7 @@ def validate_db(path: Path) -> dict:
         "sources": source_count,
         "report_date": report_date,
         "final": final_count,
+        "word_eligible": word_eligible,
         "final_count_warning": f"每日正式报送不足2条：{final_count}条" if final_count < 2 else "",
         "orphans": orphan_count,
         "qualified_materials": material_count,
@@ -374,9 +387,22 @@ def validate_docx(path: Path, expected_topics: int | None = None) -> dict:
             raise ValueError(
                 f"DOCX article classifications do not match topic count: {classified_count}/{reported_topics}"
             )
+        if reported_topics > WORD_MAX_TOPICS:
+            raise ValueError(
+                f"DOCX topic count exceeds the Word cap of {WORD_MAX_TOPICS}: {reported_topics}"
+            )
+        word_labels = [
+            paragraph[len("稿件类型："):].split("｜", 1)[0].strip()
+            for paragraph in paragraphs if paragraph.startswith("稿件类型：")
+        ]
+        unexpected = [label for label in word_labels if label not in WORD_CLASS_LABELS]
+        if unexpected:
+            raise ValueError(
+                f"DOCX contains article classes that do not generate Word: {', '.join(sorted(set(unexpected)))}"
+            )
         if expected_topics is not None and reported_topics != expected_topics:
             raise ValueError(
-                f"DOCX topic count does not match SQLite final topics: {reported_topics}/{expected_topics}"
+                f"DOCX topic count does not match SQLite Word-eligible topics: {reported_topics}/{expected_topics}"
             )
         fact_count = 0
         native_bullets = 0
@@ -402,9 +428,12 @@ def validate_docx(path: Path, expected_topics: int | None = None) -> dict:
             raise ValueError(f"DOCX contains native bullet paragraphs: {native_bullets}")
         zero_topic_report = (
             "形成0条报送选题" in document_text
-            and "本批材料没有达到网易财经报送标准的选题。" in document_text
+            and (
+                "本批材料没有达到网易财经报送标准的选题。" in document_text
+                or "资讯小稿仅展示于前端，不生成Word" in document_text
+            )
         )
-        if fact_count == 0 and "资讯-小稿件" not in document_text and not zero_topic_report:
+        if fact_count == 0 and not zero_topic_report:
             raise ValueError("DOCX has no '- conclusion: data' fact paragraphs")
     return {
         "complete": True,
@@ -484,7 +513,7 @@ def main() -> None:
     result = {
         "sqlite": sqlite_result,
         "xlsx": validate_xlsx(xlsx),
-        "docx": validate_docx(docx, expected_topics=sqlite_result["final"]),
+        "docx": validate_docx(docx, expected_topics=sqlite_result["word_eligible"]),
         "web": validate_web(Path(args.web_dir), docx, xlsx, db),
         "editorial_grouping": validate_editorial_group_artifacts(
             Path(args.web_dir), required=sqlite_result["grouped_editorial_mode"]

@@ -70,6 +70,15 @@ class ProductionContractTests(unittest.TestCase):
         self.assertNotIn("800 至 1300 字", text)
         self.assertNotIn("拆出 2 至 3 个板块", text)
 
+    def test_core_data_must_be_listed_concisely_without_losing_comparability(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        prompt = (ROOT / "references" / "editorial-working-prompt.md").read_text(encoding="utf-8")
+        schema = (ROOT / "references" / "ledger-schema.md").read_text(encoding="utf-8")
+        for text in (skill, prompt, schema):
+            self.assertIn("最少充分数据", text)
+            self.assertIn("可比口径", text)
+        self.assertIn("一眼扫完的数据链", prompt)
+
     def test_outline_prompt_embeds_fixed_exemplars_for_both_deepseek_turns(self) -> None:
         outline = (ROOT / "references" / "writing-outline-prompt.md").read_text(encoding="utf-8")
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
@@ -164,11 +173,30 @@ class ProductionContractTests(unittest.TestCase):
     def test_daily_delivery_requires_at_least_two_topics_without_an_upper_limit(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         validator = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
-        self.assertIn("每日正式任务最终报送至少2条，不设数量上限", skill)
+        self.assertIn("每日正式任务最终报送至少2条，整体不设数量上限", skill)
         self.assertNotIn("报送选题超过4条", (ROOT / "scripts" / "generate_report.py").read_text(encoding="utf-8"))
         self.assertIn("final_count_warning", validator)
         self.assertNotIn("0至4", skill)
         self.assertNotIn("final_count >", validator)
+
+    def test_feature_and_deep_word_selection_is_strictly_capped_at_ten(self) -> None:
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        classification = (ROOT / "references" / "article-classification.md").read_text(encoding="utf-8")
+        generator = (ROOT / "scripts" / "generate_report.py").read_text(encoding="utf-8")
+        validator = (ROOT / "scripts" / "validate_outputs.py").read_text(encoding="utf-8")
+        assembler = (ROOT / "scripts" / "assemble_delivery_input.py").read_text(encoding="utf-8")
+        ingest = (ROOT / "scripts" / "topic_ops.py").read_text(encoding="utf-8")
+        for text in (generator, validator, assembler, ingest):
+            self.assertIn("WORD_MAX_TOPICS = 10", text)
+            self.assertIn("WORD_ARTICLE_CLASSES", text)
+        self.assertIn("最多10篇", skill)
+        self.assertIn("只进前端", skill)
+        self.assertIn("不生成Word", classification)
+        self.assertIn("word_eligible", validator)
+        self.assertIn("exceed the ", assembler)
+        self.assertIn("-topic cap: ", assembler)
+        self.assertIn("exceed the ", ingest)
+        self.assertIn("-topic cap: ", ingest)
 
     def test_partial_source_coverage_is_a_warning_not_a_pipeline_blocker(self) -> None:
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")

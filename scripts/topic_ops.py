@@ -24,6 +24,8 @@ SCORE_LIMITS = {
     "evidence": 10,
 }
 FINAL_STATUSES = {"submitted", "approved"}
+WORD_ARTICLE_CLASSES = {"information_feature", "deep_feature"}
+WORD_MAX_TOPICS = 10
 CORE_SOURCE_GRADES = {"S", "A", "B"}
 EDITORIAL_STORY_ROUTES = {"A_company", "B_industry_case", "C_newsflash", "D_drop"}
 EDITORIAL_HARD_GATES = {
@@ -721,10 +723,28 @@ def find_duplicate(conn: sqlite3.Connection, topic: dict[str, Any], fingerprint:
     return (best_id, best_score) if best_score >= threshold else (None, best_score)
 
 
+def validate_word_eligible_cap(topics: list) -> None:
+    """选入硬限制：资讯-中深度/深度资讯与深度稿件合计最多 WORD_MAX_TOPICS 篇。
+
+    资讯-小稿件只进前端、不生成 Word，不计入该上限。
+    """
+    word_topic_count = sum(
+        1 for topic in topics
+        if str(topic.get("status") or "").strip() in FINAL_STATUSES
+        and str(topic.get("article_class") or "").strip() in WORD_ARTICLE_CLASSES
+    )
+    if word_topic_count > WORD_MAX_TOPICS:
+        raise ValueError(
+            "submitted information_feature/deep_feature topics exceed the "
+            f"{WORD_MAX_TOPICS}-topic cap: {word_topic_count}"
+        )
+
+
 def ingest(args: argparse.Namespace) -> None:
     payload = json.loads(Path(args.input).read_text(encoding="utf-8"))
     topics = payload.get("topics", [])
     validate_topic_contradictions(topics)
+    validate_word_eligible_cap(topics)
     run = payload.get("run", {})
     search_day = parse_date(run.get("search_date"))
     if search_day is None:

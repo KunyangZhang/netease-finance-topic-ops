@@ -37,6 +37,9 @@ ARTICLE_CLASSES = {
         "section_plan": "围绕主线按需组织",
     },
 }
+# Word 只收录资讯-中深度/深度资讯与深度稿件；资讯-小稿件只进前端，不生成 Word、不进入写稿闭环。
+WORD_ARTICLE_CLASSES = {"information_feature", "deep_feature"}
+WORD_MAX_TOPICS = 10
 
 
 def set_font(run, name="宋体", size=11, bold=False) -> None:
@@ -229,9 +232,15 @@ def build(args: argparse.Namespace) -> None:
     quality_final = (payload.get("editorial_quality") or {}).get("stage") == "deepseek_final"
     candidates = [topic for topic in payload.get("topics", []) if topic.get("status") in FINAL_STATUSES]
     candidates.sort(key=lambda topic: (-int(topic.get("score_total", sum((topic.get("scores") or {}).values()))), topic.get("topic_id", "")))
+    total_submitted = len(candidates)
+    # 资讯-小稿件不生成 Word；Word 只收录中深度/深度稿件，最多 10 篇。
+    word_candidates = [
+        topic for topic in candidates
+        if str(topic.get("article_class") or "").strip() in WORD_ARTICLE_CLASSES
+    ][:WORD_MAX_TOPICS]
     topics = []
     skipped = []
-    for topic in candidates:
+    for topic in word_candidates:
         try:
             validate_topic(
                 topic,
@@ -258,7 +267,7 @@ def build(args: argparse.Namespace) -> None:
     set_font(heading.add_run(date_text), size=10.5)
 
     if directed and not topics:
-        raise ValueError("directed report requires at least one publishable topic")
+        raise ValueError("directed report requires at least one information_feature/deep_feature topic; information_brief only goes to the frontend and does not generate Word")
     if not directed:
         status = doc.add_paragraph()
         set_font(status.add_run("完成状态："), bold=True)
@@ -266,6 +275,20 @@ def build(args: argparse.Namespace) -> None:
         summary = doc.add_paragraph()
         set_font(summary.add_run("实际结果："), bold=True)
         set_font(summary.add_run(f"形成{len(topics)}条报送选题"))
+        brief_count = sum(
+            1 for topic in candidates
+            if str(topic.get("article_class") or "").strip() == "information_brief"
+        )
+        capped_count = len([
+            topic for topic in candidates
+            if str(topic.get("article_class") or "").strip() in WORD_ARTICLE_CLASSES
+        ]) - len(word_candidates)
+        if brief_count:
+            brief_note = doc.add_paragraph()
+            set_font(brief_note.add_run(f"另有{brief_count}条资讯小稿仅展示于前端，不生成Word。"))
+        if capped_count:
+            capped_note = doc.add_paragraph()
+            set_font(capped_note.add_run(f"另有{capped_count}条中深度/深度稿件因Word上限{WORD_MAX_TOPICS}篇未写入Word，仍展示于前端。"))
         if failures:
             reason = doc.add_paragraph()
             set_font(reason.add_run("未达标原因："), bold=True)
@@ -275,7 +298,10 @@ def build(args: argparse.Namespace) -> None:
     if not topics and not directed:
         empty = doc.add_paragraph()
         format_body(empty)
-        set_font(empty.add_run("本批材料没有达到网易财经报送标准的选题。"))
+        if total_submitted:
+            set_font(empty.add_run("本批报送题中没有进入Word的资讯-中深度/深度资讯或深度稿件；资讯小稿仅展示于前端，不生成Word。"))
+        else:
+            set_font(empty.add_run("本批材料没有达到网易财经报送标准的选题。"))
 
     for topic_no, topic in enumerate(topics, 1):
         if topic_no > 1:
@@ -350,8 +376,7 @@ def build(args: argparse.Namespace) -> None:
         if outline:
             paragraph = doc.add_paragraph()
             format_body(paragraph)
-            outline_label = "写稿要点：" if topic.get("article_class") == "information_brief" else "提纲："
-            set_font(paragraph.add_run(outline_label), size=11, bold=True)
+            set_font(paragraph.add_run("提纲："), size=11, bold=True)
             for item in outline[:3]:
                 paragraph = doc.add_paragraph()
                 format_body(paragraph)
@@ -374,7 +399,7 @@ def build(args: argparse.Namespace) -> None:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     doc.save(output)
-    print(json.dumps({"topics": len(topics), "sources": len(used_sources), "notes": 0, "complete": not failures, "failures": failures, "output": str(output.resolve())}, ensure_ascii=False))
+    print(json.dumps({"topics": len(topics), "total_submitted": total_submitted, "word_max": WORD_MAX_TOPICS, "sources": len(used_sources), "notes": 0, "complete": not failures, "failures": failures, "output": str(output.resolve())}, ensure_ascii=False))
 
 
 def main() -> None:

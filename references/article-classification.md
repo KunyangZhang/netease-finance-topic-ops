@@ -31,11 +31,11 @@
 
 ## 二、分流与Word规则
 
-- `A_company`和完成组合的`B_industry_case`可根据材料与工作量选择`information_feature`或`deep_feature`。
-- `C_newsflash`可以进入正式选题和Word，但只能标记为`information_brief`，不能伪装成A类；正文仍须有服务新闻主线的正常结构，不得用空泛背景扩写深度。
-- `D_drop`不得进入Word。
-- 每个Word选题标题下必须显示：`稿件类型`、`建议周期`、`结构`。
-- 每日最终报送至少2条且不设上限；数量在深度资讯和小稿之间统筹，不设置任何类别配额。
+- `A_company`和完成组合的`B_industry_case`可根据材料与工作量选择`information_feature`或`deep_feature`；这两类合计最多选入10篇（硬性上限），并进入写稿闭环、生成Word。
+- `C_newsflash`可以进入正式选题并展示在前端，但只能标记为`information_brief`，不能伪装成A类；资讯小稿只进前端，不生成Word、不进入写稿闭环，不执行DeepSeek质量改写。正文仍须有服务新闻主线的正常结构，不得用空泛背景扩写深度。
+- `D_drop`不得进入Word，也不得报送。
+- 每个进入Word的选题标题下必须显示：`稿件类型`、`建议周期`、`结构`。
+- 每日最终报送至少2条，整体不设上限；资讯-中深度/深度资讯与深度稿件两类合计最多10篇并生成Word，资讯-小稿件数量不受限但只进前端、不生成Word。中深度/深度超过10篇时按价值排序只保留前10。
 
 ## 三、结构化字段
 
@@ -56,4 +56,4 @@
 | `information_brief` | 资讯-小稿件 | 1-2小时 | 围绕主线按需组织 |
 | `deep_feature` | 深度稿件 | 约1周 | 围绕主线按需组织 |
 
-不得自造近义分类。台账保存代码和中文标签，Word只显示中文标签、周期和结构，不显示A/B/C/D内部路由或信源等级。
+不得自造近义分类。台账保存代码和中文标签，Word只显示中文标签、周期和结构，不显示A/B/C/D内部路由或信源等级。Word只收录`information_feature`与`deep_feature`，`information_brief`不出现在Word中。

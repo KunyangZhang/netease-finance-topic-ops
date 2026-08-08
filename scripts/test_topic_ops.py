@@ -50,6 +50,27 @@ class GateTests(unittest.TestCase):
             "topic_id": "t4", "rejection_reason": reason,
         }, "rejected"), reason)
 
+    def test_ingest_caps_feature_and_deep_submitted_topics_at_ten(self) -> None:
+        base = {"status": "submitted", "article_class": "information_feature"}
+        briefs = [
+            {**base, "topic_id": f"b{index}", "article_class": "information_brief"}
+            for index in range(12)
+        ]
+        topic_ops.validate_word_eligible_cap(briefs)
+        with self.assertRaisesRegex(ValueError, "exceed the 10-topic cap: 11"):
+            topic_ops.validate_word_eligible_cap([
+                {**base, "topic_id": f"t{index}"} for index in range(11)
+            ])
+        mixed = briefs + [
+            {**base, "topic_id": f"f{index}"} for index in range(5)
+        ] + [
+            {**base, "topic_id": f"d{index}", "article_class": "deep_feature"} for index in range(5)
+        ]
+        topic_ops.validate_word_eligible_cap(mixed)
+        topic_ops.validate_word_eligible_cap([
+            {**base, "topic_id": "candidate", "status": "candidate"} for _ in range(12)
+        ])
+
     def test_ingest_contract_rejects_generic_cross_topic_contradictions(self) -> None:
         with self.assertRaisesRegex(ValueError, "generic contradiction template"):
             topic_ops.validate_topic_contradictions([{

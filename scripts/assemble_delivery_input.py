@@ -7,6 +7,10 @@ import argparse
 import json
 from pathlib import Path
 
+# 选入限制：资讯-中深度/深度资讯与深度稿件合计最多 10 篇；资讯-小稿件只进前端，不生成 Word。
+WORD_ARTICLE_CLASSES = {"information_feature", "deep_feature"}
+WORD_MAX_TOPICS = 10
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -29,6 +33,15 @@ def main() -> None:
         topic for topic in topics.get("topics", [])
         if str(topic.get("status") or "").strip() in {"submitted", "approved"}
     ]
+    word_topic_count = sum(
+        1 for topic in final_topics
+        if str(topic.get("article_class") or "").strip() in WORD_ARTICLE_CLASSES
+    )
+    if word_topic_count > WORD_MAX_TOPICS:
+        raise ValueError(
+            "submitted information_feature/deep_feature topics exceed the "
+            f"{WORD_MAX_TOPICS}-topic cap: {word_topic_count}"
+        )
     group_to_topic: dict[str, str] = {}
     for topic in final_topics:
         topic_id = str(topic.get("topic_id") or "").strip()

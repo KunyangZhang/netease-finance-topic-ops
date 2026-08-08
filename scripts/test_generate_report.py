@@ -195,7 +195,7 @@ class GenerateReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mainline-driven section structure"):
             generate_report.validate_topic(item)
 
-    def test_c_route_generates_marked_information_brief_with_mainline_structure(self) -> None:
+    def test_information_brief_stays_out_of_word_and_frontend_only(self) -> None:
         item = topic(1)
         item.update({
             "story_route": "C_newsflash",
@@ -235,10 +235,11 @@ class GenerateReportTests(unittest.TestCase):
             }],
             "outline": ["核验公告核心数字", "补充事件直接影响"],
         })
+        feature = topic(2)
         payload = {
             "run": {"search_date": "2026-07-29"},
             "search_gate": {"failures": []},
-            "topics": [item],
+            "topics": [item, feature],
         }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -247,9 +248,55 @@ class GenerateReportTests(unittest.TestCase):
             input_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             generate_report.build(argparse.Namespace(input=str(input_path), output=str(output_path)))
             text = "\n".join(paragraph.text for paragraph in generate_report.Document(str(output_path)).paragraphs)
-            self.assertIn("稿件类型：资讯-小稿件｜建议周期：1-2小时｜结构：围绕主线按需组织", text)
-            self.assertIn("写稿要点：", text)
-            self.assertIn("事件与直接影响", text)
+            self.assertIn("稿件类型：资讯-中深度/深度资讯｜建议周期：1-2天｜结构：围绕主线按需组织", text)
+            self.assertNotIn("稿件类型：资讯-小稿件", text)
+            self.assertNotIn(item["suggested_title"], text)
+            self.assertNotIn("写稿要点：", text)
+            self.assertIn("另有1条资讯小稿仅展示于前端，不生成Word。", text)
+            report = validate_docx(output_path, expected_topics=1)
+            self.assertEqual(report["classified_topics"], 1)
+
+    def test_word_keeps_only_feature_and_deep_topics_with_a_ten_topic_cap(self) -> None:
+        items = []
+        for index in range(1, 25):
+            entry = topic(index)
+            if index % 2 == 0:
+                entry.update({
+                    "story_route": "C_newsflash",
+                    "article_type": "newsflash",
+                    "article_class": "information_brief",
+                    "article_class_label": "资讯-小稿件",
+                    "writing_cycle": "1-2小时",
+                    "section_plan": "围绕主线按需组织",
+                    "quick_news_gate": {
+                        "recent_trigger": True,
+                        "current_primary_source": True,
+                        "facts_verified": True,
+                        "stands_without_speculation": True,
+                        "fits_one_to_two_hours": True,
+                        "passed": True,
+                    },
+                    "sources": [entry["sources"][0]],
+                })
+            items.append(entry)
+        payload = {
+            "run": {"search_date": "2026-07-29"},
+            "search_gate": {"failures": []},
+            "topics": items,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "input.json"
+            output_path = root / "topics.docx"
+            input_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            generate_report.build(argparse.Namespace(input=str(input_path), output=str(output_path)))
+            text = "\n".join(paragraph.text for paragraph in generate_report.Document(str(output_path)).paragraphs)
+            self.assertEqual(sum(paragraph.startswith("稿件类型：") for paragraph in text.split("\n")), 10)
+            self.assertNotIn("稿件类型：资讯-小稿件", text)
+            self.assertIn("另有12条资讯小稿仅展示于前端，不生成Word。", text)
+            self.assertIn("另有2条中深度/深度稿件因Word上限10篇未写入Word，仍展示于前端。", text)
+            report = validate_docx(output_path, expected_topics=10)
+            self.assertEqual(report["reported_topics"], 10)
 
     def test_generates_hyphen_items_without_notes_or_native_bullets(self) -> None:
         payload = {
@@ -299,7 +346,7 @@ class GenerateReportTests(unittest.TestCase):
             output_path = root / "topics.docx"
             input_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             generate_report.build(argparse.Namespace(input=str(input_path), output=str(output_path)))
-            with self.assertRaisesRegex(ValueError, "does not match SQLite final topics: 0/1"):
+            with self.assertRaisesRegex(ValueError, "does not match SQLite Word-eligible topics: 0/1"):
                 validate_docx(output_path, expected_topics=1)
 
 
