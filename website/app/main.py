@@ -348,7 +348,7 @@ def api_company_rankings(period: str = "week", date: str = ""):
         raw_path = root / "raw-materials.json"
         if review_path.is_file() and raw_path.is_file():
             reviews_payload = json.loads(review_path.read_text(encoding="utf-8"))
-            if reviews_payload.get("schema_version") != 2:
+            if reviews_payload.get("schema_version") not in (2, 3):
                 legacy_days.append(day)
                 cursor += timedelta(days=1)
                 continue
