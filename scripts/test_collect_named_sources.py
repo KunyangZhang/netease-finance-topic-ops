@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import types
 import unittest
 from datetime import date, datetime
 from unittest.mock import patch
@@ -16,9 +17,14 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 class FakeResponse:
-    def __init__(self, payload: dict | None = None, text: str = "") -> None:
+    def __init__(
+        self, payload: dict | None = None, text: str = "",
+        encoding: str | None = None, content: bytes = b"",
+    ) -> None:
         self.payload = payload
         self.text = text
+        self.encoding = encoding
+        self.content = content
 
     def raise_for_status(self) -> None:
         return None
@@ -52,6 +58,18 @@ class SourceCollectorTests(unittest.TestCase):
             actual = sources.request_with_retry("get", "https://example.com")
         self.assertIs(actual, response)
         self.assertEqual(get.call_count, 2)
+
+    def test_utf8_html_without_charset_is_not_misdecoded_as_latin1(self) -> None:
+        body = "新浪财经：7月份居民消费价格同比上涨0.5%".encode("utf-8")
+        response = types.SimpleNamespace(content=body, encoding="ISO-8859-1")
+        sources._normalize_response_encoding(response)
+        self.assertEqual(response.encoding, "utf-8")
+        self.assertEqual(response.content.decode(response.encoding), "新浪财经：7月份居民消费价格同比上涨0.5%")
+
+    def test_encoding_normalizer_keeps_non_utf8_content(self) -> None:
+        response = types.SimpleNamespace(content=b"\x93not utf-8", encoding="ISO-8859-1")
+        sources._normalize_response_encoding(response)
+        self.assertEqual(response.encoding, "ISO-8859-1")
 
     def test_failed_source_is_marked_incomplete(self) -> None:
         def fail(_search_day):

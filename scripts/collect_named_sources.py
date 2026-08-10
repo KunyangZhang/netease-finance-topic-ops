@@ -83,6 +83,7 @@ def request_with_retry(method: str, url: str, **kwargs: Any) -> requests.Respons
         try:
             response = request(url, headers=headers, timeout=25, **kwargs)
             response.raise_for_status()
+            _normalize_response_encoding(response)
             return response
         except (requests.Timeout, requests.ConnectionError) as exc:
             last_error = exc
@@ -95,6 +96,21 @@ def request_with_retry(method: str, url: str, **kwargs: Any) -> requests.Respons
             time.sleep(REQUEST_RETRY_BACKOFF[attempt])
     assert last_error is not None
     raise last_error
+
+
+def _normalize_response_encoding(response: requests.Response) -> None:
+    """requests 对不带 charset 的 text/* 响应会硬编码 ISO-8859-1，导致 UTF-8 中文被按
+    Latin-1 解码成乱码（新浪财经、央视财经首页即此类）。响应体本身是合法 UTF-8 时改按
+    UTF-8 解码，否则保持原编码。"""
+    if not response.encoding or response.encoding.lower() not in {
+        "iso-8859-1", "latin-1", "windows-1252",
+    }:
+        return
+    try:
+        response.content.decode("utf-8")
+    except UnicodeDecodeError:
+        return
+    response.encoding = "utf-8"
 
 
 def fetch(url: str, **kwargs: Any) -> requests.Response:
